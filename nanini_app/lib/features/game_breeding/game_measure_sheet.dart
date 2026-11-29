@@ -5,8 +5,20 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../core/formatters.dart';
 import 'game_breeding_models.dart';
 
-/// Extra empty rows at the end, for an animal not on the list.
-const kMeasureBlankRows = 6;
+/// Rows on a page: tall, to write in easily in the field.
+const kMeasureRowsPerPage = 12;
+const _rowHeight = 39.0;
+
+/// At least this many empty rows at the end, for an animal not on the list
+/// (more to fill the last page).
+const kMeasureBlankRows = 4;
+
+/// Empty rows after [animals] animals: at least [kMeasureBlankRows], up to a full last page.
+int measureBlankRows(int animals) {
+  final rows = animals + kMeasureBlankRows;
+  final pages = (rows / kMeasureRowsPerPage).ceil();
+  return pages * kMeasureRowsPerPage - animals;
+}
 
 /// The sheet's columns, as written in the field.
 const kMeasureColumns = ['Tag', 'Birth date', 'RW', 'Tip-Tip', 'Inner Tip-Tip', 'Boss L', 'Boss R', 'SCI', 'Microchip nr'];
@@ -33,10 +45,10 @@ Future<pw.Document> buildMeasureSheet({required String herdName, required List<G
   final shade = PdfColor.fromInt(0xFFEAF0EA);
 
   pw.Widget cell(String t, {bool bold = false, bool center = false}) => pw.Container(
-        height: bold ? null : 24,
+        height: bold ? null : _rowHeight,
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         alignment: center ? pw.Alignment.center : pw.Alignment.centerLeft,
-        child: pw.Text(_latin(t), style: pw.TextStyle(fontSize: bold ? 9 : 10, fontWeight: bold ? pw.FontWeight.bold : null, color: ink)),
+        child: pw.Text(_latin(t), style: pw.TextStyle(fontSize: bold ? 10 : 11, fontWeight: bold ? pw.FontWeight.bold : null, color: ink)),
       );
 
   pw.TableRow row(GameAnimal? a) => pw.TableRow(children: [
@@ -86,7 +98,7 @@ Future<pw.Document> buildMeasureSheet({required String herdName, required List<G
             children: [for (final c in kMeasureColumns) cell(c, bold: true, center: c != 'Tag' && c != 'Microchip nr')],
           ),
           for (final a in animals) row(a),
-          for (var i = 0; i < kMeasureBlankRows; i++) row(null),
+          for (var i = 0; i < measureBlankRows(animals.length); i++) row(null),
         ],
       ),
     ],

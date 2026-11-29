@@ -22,8 +22,11 @@ void main() {
     expect(kMeasureColumns, ['Tag', 'Birth date', 'RW', 'Tip-Tip', 'Inner Tip-Tip', 'Boss L', 'Boss R', 'SCI', 'Microchip nr']);
     final doc = await buildMeasureSheet(herdName: 'Nanini Boerdery', animals: animals);
     final bytes = await doc.save();
-    // 30 animals and the empty rows: over a page.
-    expect(RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(bytes)).length, greaterThanOrEqualTo(2));
+    // 30 animals and 6 empty rows: 3 full pages of 12.
+    expect(measureBlankRows(30), 6);
+    expect(measureBlankRows(8), 4);
+    expect(measureBlankRows(20), 4);
+    expect(RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(bytes)).length, 3);
     final out = Platform.environment['MEASURE_OUT'];
     if (out != null) File(out).writeAsBytesSync(bytes);
   });
