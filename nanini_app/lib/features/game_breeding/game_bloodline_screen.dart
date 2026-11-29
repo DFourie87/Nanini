@@ -15,6 +15,7 @@ import 'game_bloodline_book.dart';
 import 'game_breeding_models.dart';
 import 'game_breeding_repository.dart';
 import 'game_mating_check.dart';
+import 'game_measure_sheet.dart';
 
 enum _View { herd, mating, tree }
 
@@ -186,6 +187,20 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
             icon: const Icon(Icons.menu_book_outlined),
             onPressed: () => runOnce('bloodline.book', () => _showBook(context, animals)),
           ),
+        IconButton(
+          tooltip: 'Measuring sheet (PDF to print, for the field)',
+          icon: const Icon(Icons.straighten),
+          onPressed: () => runOnce('bloodline.measure', () => showPdfPreview(
+                context,
+                () => buildMeasureSheet(
+                  herdName: book == kSharedBook ? 'Shared ownership' : bookName(book),
+                  animals: [for (final g in groups.take(3)) ...g.$2],
+                  naniniLogo: book == 'Nanini' || book == kSharedBook,
+                ),
+                landscape: true,
+                title: 'Buffalo measurements',
+              )),
+        ),
         IconButton(
           tooltip: 'Add photos (files named by tag)',
           icon: const Icon(Icons.add_photo_alternate_outlined),
