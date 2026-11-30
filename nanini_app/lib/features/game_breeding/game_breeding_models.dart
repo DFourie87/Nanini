@@ -1,4 +1,4 @@
-enum GameEventType { birth, death, sale, purchase, weighing, health, campMove }
+enum GameEventType { birth, death, sale, purchase, weighing, measurement, health, campMove }
 
 String gameEventTypeLabel(GameEventType t) => switch (t) {
       GameEventType.birth => 'Birth',
@@ -6,6 +6,7 @@ String gameEventTypeLabel(GameEventType t) => switch (t) {
       GameEventType.sale => 'Sale',
       GameEventType.purchase => 'Purchase',
       GameEventType.weighing => 'Weighing',
+      GameEventType.measurement => 'Measurement',
       GameEventType.health => 'Health',
       GameEventType.campMove => 'Camp Move',
     };
@@ -187,10 +188,24 @@ class GameAnimal {
     this.photo,
     this.focusX,
     this.focusY,
+    this.bossL,
+    this.bossR,
+    this.hasBossColumns = false,
   });
   final String? id;
   final String species;
   final String tag;
+
+  /// The bosses' size (e.g. 7 2/8"), as on the latest measurement.
+  final String? bossL;
+  final String? bossR;
+
+  /// The register has the boss columns (game_measurements.sql run): they're
+  /// sent even when empty (to clear one).
+  final bool hasBossColumns;
+
+  /// "7 2/8\" / 7\"" (L / R), or null when neither is known.
+  String? get bosses => (bossL ?? '').isEmpty && (bossR ?? '').isEmpty ? null : '${(bossL ?? '').isEmpty ? '?' : bossL} / ${(bossR ?? '').isEmpty ? '?' : bossR}';
   final String? name;
 
   /// 'F', 'M', or null (not known yet).
@@ -277,6 +292,9 @@ class GameAnimal {
         photo: j['photo'] as String?,
         focusX: (j['photo_focus_x'] as num?)?.toDouble(),
         focusY: (j['photo_focus_y'] as num?)?.toDouble(),
+        bossL: j['boss_l'] as String?,
+        bossR: j['boss_r'] as String?,
+        hasBossColumns: j.containsKey('boss_l'),
       );
 
   Map<String, dynamic> toUpsert() => {
@@ -302,6 +320,124 @@ class GameAnimal {
         'source': source,
         'dna': dna,
         'photo': photo,
+        // Only once the register has them (else saving would fail).
+        if (hasBossColumns || bossL != null) 'boss_l': bossL,
+        if (hasBossColumns || bossR != null) 'boss_r': bossR,
+      };
+}
+
+/// Inches as typed in the field: 30 4/8, 30-4/8, 30 4/8", 30.5 or 30,5.
+/// Null when it isn't a number.
+double? parseInches(String? s) {
+  final t = (s ?? '').replaceAll('"', '').replaceAll("''", '').trim();
+  if (t.isEmpty) return null;
+  final m = RegExp(r'^(\d+(?:[.,]\d+)?)?(?:[\s-]*(\d+)/(\d+))?$').firstMatch(t);
+  if (m == null || (m.group(1) == null && m.group(2) == null)) return null;
+  final whole = m.group(1) == null ? 0.0 : double.parse(m.group(1)!.replaceAll(',', '.'));
+  final den = m.group(3) == null ? 0 : int.parse(m.group(3)!);
+  if (m.group(2) != null && den == 0) return null;
+  return whole + (m.group(2) == null ? 0 : int.parse(m.group(2)!) / den);
+}
+
+/// Inches the way the register writes them, to the nearest eighth: 30 4/8".
+String fmtInches(double v) {
+  final e = (v * 8).round();
+  final whole = e ~/ 8, rest = e % 8;
+  return rest == 0 ? '$whole"' : '$whole $rest/8"';
+}
+
+/// A plain number for the SCI line: 75.75, 7.
+String _plain(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
+
+/// One horn measurement of an animal (game_measurements.sql), in inches.
+class GameMeasurement {
+  GameMeasurement({
+    this.id,
+    required this.species,
+    required this.tag,
+    required this.date,
+    this.rw,
+    this.tipTip,
+    this.innerTipTip,
+    this.bossL,
+    this.bossR,
+    this.sci,
+    this.notes,
+  });
+  final String? id;
+  final String species;
+  final String tag;
+
+  /// yyyy-MM-dd.
+  final String date;
+  final double? rw;
+  final double? tipTip;
+  final double? innerTipTip;
+  final double? bossL;
+  final double? bossR;
+  final double? sci;
+  final String? notes;
+
+  /// SCI as typed; when left open, Tip-Tip + Boss L + Boss R (the register's
+  /// "75.75 (61.75 + 7 + 7)").
+  static double? sciOf({double? sci, double? tipTip, double? bossL, double? bossR}) =>
+      sci ?? (tipTip != null && bossL != null && bossR != null ? tipTip + bossL + bossR : null);
+
+  /// The register's SCI text: "75.75 (61.75 + 7 + 7)", or just "75.75".
+  String? get sciText {
+    if (sci == null) return null;
+    final parts = tipTip != null && bossL != null && bossR != null && (tipTip! + bossL! + bossR! - sci!).abs() < 0.01;
+    return parts ? '${_plain(sci!)} (${_plain(tipTip!)} + ${_plain(bossL!)} + ${_plain(bossR!)})' : _plain(sci!);
+  }
+
+  /// The measurements, by name, that were taken.
+  List<(String, double)> get values => [
+        if (rw != null) ('RW', rw!),
+        if (tipTip != null) ('Tip-Tip', tipTip!),
+        if (innerTipTip != null) ('Inner Tip-Tip', innerTipTip!),
+        if (bossL != null) ('Boss L', bossL!),
+        if (bossR != null) ('Boss R', bossR!),
+        if (sci != null) ('SCI', sci!),
+      ];
+
+  factory GameMeasurement.fromJson(Map<String, dynamic> j) {
+    double? n(String k) => (j[k] as num?)?.toDouble();
+    return GameMeasurement(
+      id: j['id'] as String?,
+      species: j['species'] as String? ?? 'Buffalo',
+      tag: j['tag'] as String,
+      date: j['measured_on'] as String,
+      rw: n('rw'),
+      tipTip: n('tip_tip'),
+      innerTipTip: n('inner_tip_tip'),
+      bossL: n('boss_l'),
+      bossR: n('boss_r'),
+      sci: n('sci'),
+      notes: j['notes'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toInsert() => {
+        'species': species,
+        'tag': tag,
+        'measured_on': date,
+        'rw': rw,
+        'tip_tip': tipTip,
+        'inner_tip_tip': innerTipTip,
+        'boss_l': bossL,
+        'boss_r': bossR,
+        'sci': sci,
+        'notes': notes,
+      };
+
+  /// What the herd register shows after this measurement: Spread (RW),
+  /// SCI, the bosses and Last measured -- only what was measured.
+  Map<String, dynamic> registerChanges() => {
+        'measured': date,
+        if (rw != null) 'horns': fmtInches(rw!),
+        if (sciText != null) 'sci': sciText,
+        if (bossL != null) 'boss_l': fmtInches(bossL!),
+        if (bossR != null) 'boss_r': fmtInches(bossR!),
       };
 }
 

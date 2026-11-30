@@ -201,6 +201,7 @@ Future<pw.Document> buildBloodlineBook({
       ('Camp', a.camp),
       ('Spread (RW)', a.horns),
       ('SCI', a.sci),
+      ('Boss L / R', a.bosses),
       ('Last measured', a.measured == null ? null : (a.measured!.length == 10 ? fmtDateDisplay(a.measured!) : a.measured)),
       ('In calf to', a.inCalfTo),
       ('Source', a.source),

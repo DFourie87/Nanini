@@ -14,6 +14,7 @@ import 'buffalo_horns_icon.dart';
 import 'game_bloodline_book.dart';
 import 'game_breeding_models.dart';
 import 'game_breeding_repository.dart';
+import 'game_growth_chart.dart';
 import 'game_mating_check.dart';
 import 'game_measure_sheet.dart';
 
@@ -243,6 +244,7 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
     final line = [
       if (born != null) 'Born: $born',
       if ((a.horns ?? '').isNotEmpty) 'RW: ${a.horns}',
+      if (a.bosses != null) 'Boss: ${a.bosses}',
       ?a.parents,
       if ((camp ?? '').isNotEmpty) 'Camp $camp',
     ].join(', ');
@@ -275,6 +277,15 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
       onTap: () => runOnce('bloodline.animal', () => _details(context, a, animals, events)),
     );
     return flat ? tile : Card(child: tile);
+  }
+
+  /// Every measurement kept; none when they can't be read (not set up yet).
+  Stream<List<GameMeasurement>> _measurementsStream() {
+    try {
+      return widget.repo.watchMeasurements(widget.species);
+    } catch (_) {
+      return Stream.value(const []);
+    }
   }
 
   Future<void> _details(BuildContext context, GameAnimal a, List<GameAnimal> animals, List<GameEvent> events) {
@@ -360,6 +371,7 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
             row('Dam', a.dam),
             row('Spread', a.horns),
             row('SCI', a.sci),
+            row('Boss L / R', a.bosses),
             row('Measured', day(a.measured)),
             row('In calf to', a.inCalfTo),
             row('Camp', camp),
@@ -390,6 +402,20 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
                   },
                 ),
             ],
+            // Its horn measurements over the years (Log > Measurement).
+            StreamBuilder<List<GameMeasurement>>(
+              stream: _measurementsStream(),
+              builder: (ctx, snap) {
+                final mine = (snap.data ?? const <GameMeasurement>[]).where((m) => m.tag == a.tag).toList();
+                if (snap.hasError || mine.isEmpty) return const SizedBox.shrink();
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const SizedBox(height: 12),
+                  Text('Growth', style: Theme.of(ctx).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  GameGrowth(measurements: mine),
+                ]);
+              },
+            ),
             const SizedBox(height: 12),
             Text('Family tree', style: Theme.of(ctx).textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -414,6 +440,8 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
     final subspecies = TextEditingController(text: a?.subspecies ?? (a == null ? 'African' : null));
     final bloodline = TextEditingController(text: a?.bloodline);
     final sci = TextEditingController(text: a?.sci);
+    final bossL = TextEditingController(text: a?.bossL);
+    final bossR = TextEditingController(text: a?.bossR);
     final measured = TextEditingController(text: a?.measured);
     final inCalf = TextEditingController(text: a?.inCalfTo);
     final source = TextEditingController(text: a?.source);
@@ -450,6 +478,11 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
                 TextField(controller: bloodline, decoration: const InputDecoration(labelText: 'Bloodline')),
                 TextField(controller: horns, decoration: const InputDecoration(labelText: 'Spread (RW)', hintText: 'e.g. 30 4/8"')),
                 TextField(controller: sci, decoration: const InputDecoration(labelText: 'SCI', hintText: 'e.g. 75.75 (61.75 + 7 + 7)')),
+                Row(children: [
+                  Expanded(child: TextField(controller: bossL, decoration: const InputDecoration(labelText: 'Boss L', hintText: 'e.g. 7 2/8"'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: TextField(controller: bossR, decoration: const InputDecoration(labelText: 'Boss R', hintText: 'e.g. 7"'))),
+                ]),
                 TextField(controller: measured, decoration: const InputDecoration(labelText: 'Last measured', hintText: 'yyyy-mm-dd')),
                 TextField(controller: inCalf, decoration: const InputDecoration(labelText: 'In calf to')),
                 TextField(controller: campCtl, decoration: const InputDecoration(labelText: 'Camp')),
@@ -523,6 +556,9 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
         subspecies: v(subspecies),
         bloodline: v(bloodline),
         sci: v(sci),
+        bossL: v(bossL),
+        bossR: v(bossR),
+        hasBossColumns: a?.hasBossColumns ?? false,
         measured: v(measured),
         inCalfTo: v(inCalf),
         source: v(source),

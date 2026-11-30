@@ -24,6 +24,17 @@ class GameBreedingRepository {
 
   Future<void> deleteEvent(String id) => sb.from('game_events').delete().eq('id', id);
 
+  /// Every horn measurement (game_measurements.sql), oldest first.
+  Stream<List<GameMeasurement>> watchMeasurements(String species) => sb
+      .from('game_measurements')
+      .stream(primaryKey: ['id'])
+      .eq('species', species)
+      .map((rows) => rows.map(GameMeasurement.fromJson).toList()..sort((a, b) => a.date.compareTo(b.date)));
+
+  Future<void> addMeasurement(GameMeasurement m) => sb.from('game_measurements').insert(m.toInsert());
+
+  Future<void> deleteMeasurement(String id) => sb.from('game_measurements').delete().eq('id', id);
+
   Stream<List<BuffaloRegistration>> watchRegistrations() =>
       sb.from('buffalo_registrations').stream(primaryKey: ['farm_id']).map((rows) => rows.map(BuffaloRegistration.fromJson).toList());
 

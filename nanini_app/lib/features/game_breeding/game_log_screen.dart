@@ -5,6 +5,7 @@ import '../../core/widgets/toast.dart';
 import '../../theme/nanini_theme.dart';
 import 'game_breeding_models.dart';
 import 'game_breeding_repository.dart';
+import 'game_growth_chart.dart';
 import '../../core/run_once.dart';
 
 class GameLogScreen extends StatefulWidget {
@@ -23,6 +24,16 @@ class _GameLogScreenState extends State<GameLogScreen> {
   final damCtrl = TextEditingController();
   final campCtrl = TextEditingController();
   final notesCtrl = TextEditingController();
+
+  /// Measurement (inches): RW, Tip-Tip, Inner Tip-Tip, Boss L, Boss R, SCI.
+  final rwCtrl = TextEditingController();
+  final tipCtrl = TextEditingController();
+  final innerCtrl = TextEditingController();
+  final bossLCtrl = TextEditingController();
+  final bossRCtrl = TextEditingController();
+  final sciCtrl = TextEditingController();
+  List<(String, TextEditingController)> get _measureFields =>
+      [('RW', rwCtrl), ('Tip-Tip', tipCtrl), ('Inner Tip-Tip', innerCtrl), ('Boss L', bossLCtrl), ('Boss R', bossRCtrl), ('SCI', sciCtrl)];
   GameEventType eventType = GameEventType.birth;
   DateTime eventDate = DateTime.now();
 
@@ -37,6 +48,20 @@ class _GameLogScreenState extends State<GameLogScreen> {
   /// The herd register, for the drop-downs.
   late final Stream<List<GameAnimal>> _animals = widget.repo.watchAnimals(widget.species);
 
+  /// Every measurement kept (game_measurements.sql).
+  late final Stream<List<GameMeasurement>> _measurements = widget.repo.watchMeasurements(widget.species);
+
+  @override
+  void initState() {
+    super.initState();
+    // The animal's measurements show below as its tag is picked or typed.
+    tagCtrl.addListener(() {
+      if (_isMeasurement && mounted) setState(() {});
+    });
+  }
+
+  bool get _isMeasurement => eventType == GameEventType.measurement;
+
   bool get _isWeighing => eventType == GameEventType.weighing;
   bool get _isBirth => eventType == GameEventType.birth;
   bool get _hasCamp => gameEventCarriesCamp(eventType);
@@ -46,7 +71,7 @@ class _GameLogScreenState extends State<GameLogScreen> {
 
   @override
   void dispose() {
-    for (final c in [tagCtrl, weightCtrl, sireCtrl, damCtrl, campCtrl, notesCtrl]) {
+    for (final c in [tagCtrl, weightCtrl, sireCtrl, damCtrl, campCtrl, notesCtrl, for (final (_, c) in _measureFields) c]) {
       c.dispose();
     }
     super.dispose();
@@ -87,11 +112,18 @@ class _GameLogScreenState extends State<GameLogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<GameAnimal>>(
+    return StreamBuilder<List<GameMeasurement>>(
+      stream: _measurements,
+      builder: (context, measureSnap) => StreamBuilder<List<GameAnimal>>(
       stream: _animals,
       builder: (context, herdSnap) => StreamBuilder<List<GameEvent>>(
       stream: widget.repo.watchEvents(),
       builder: (context, snap) {
+        // Not there yet: game_measurements.sql not run.
+        final measuresMissing = measureSnap.hasError;
+        final measurements = measureSnap.data ?? const <GameMeasurement>[];
+        final tagNow = tagCtrl.text.trim().toLowerCase();
+        final ofAnimal = measurements.where((m) => m.tag.toLowerCase() == tagNow).toList();
         final events = (snap.data ?? []).where((e) => e.species == widget.species).toList()
           ..sort((a, b) => b.eventDate.compareTo(a.eventDate));
         final herd = herdSnap.data ?? const <GameAnimal>[];
@@ -161,6 +193,25 @@ class _GameLogScreenState extends State<GameLogScreen> {
               )
             else
               _pick('Animal', tagCtrl, options((a) => true)),
+            if (_isMeasurement) ...[
+              const SizedBox(height: 12),
+              if (measuresMissing)
+                const Text('Run game_measurements.sql in Supabase first.', style: TextStyle(color: NaniniColors.red))
+              else ...[
+                const Text('In inches: 30 4/8 or 30.5. Leave out what was not measured.', style: TextStyle(color: NaniniColors.muted)),
+                for (final (label, ctrl) in _measureFields) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: ctrl,
+                    keyboardType: TextInputType.text,
+                    decoration: InputDecoration(
+                      labelText: label,
+                      helperText: label == 'SCI' ? 'Left open: Tip-Tip + Boss L + Boss R' : null,
+                    ),
+                  ),
+                ],
+              ],
+            ],
             if (_isWeighing) ...[
               const SizedBox(height: 12),
               TextField(controller: weightCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Weight (kg)')),
@@ -173,18 +224,31 @@ class _GameLogScreenState extends State<GameLogScreen> {
             TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes'), maxLines: 2),
             const SizedBox(height: 20),
             FilledButton(onPressed: () => runOnce('game_log_screen.2', () => _save(herd)), child: const Text('Log event')),
+            // The animal's measurements so far, and its growth.
+            if (_isMeasurement && !measuresMissing && tagNow.isNotEmpty && herd.any((a) => a.tag.toLowerCase() == tagNow)) ...[
+              const SizedBox(height: 24),
+              Text('Growth of ${tagCtrl.text.trim()}', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              GameGrowth(measurements: ofAnimal, onDelete: (m) => runOnce('game_log_screen.4', () => _deleteMeasurement(m))),
+            ],
             const SizedBox(height: 28),
             const Divider(),
             const SizedBox(height: 12),
             Text('Events', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
-            if (events.isEmpty)
+            if (events.isEmpty && measurements.isEmpty)
               const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Text('No events logged yet.'))
             else
-              for (final e in events) _eventCard(context, e),
+              // Events and measurements together, newest first.
+              for (final (_, card) in [
+                for (final e in events) (e.eventDate, _eventCard(context, e)),
+                for (final m in measurements) (m.date, _measurementCard(context, m)),
+              ]..sort((a, b) => b.$1.compareTo(a.$1)))
+                card,
           ],
         );
       },
+      ),
       ),
     );
   }
@@ -217,12 +281,80 @@ class _GameLogScreenState extends State<GameLogScreen> {
     );
   }
 
+  Widget _measurementCard(BuildContext context, GameMeasurement m) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: const Icon(Icons.straighten, color: NaniniColors.rustDark),
+          title: Text('Measurement · ${m.tag}'),
+          subtitle: Text([
+            fmtDateDisplay(m.date),
+            for (final (name, v) in m.values) '$name ${name == 'SCI' ? (m.sciText ?? '$v') : fmtInches(v)}',
+            if ((m.notes ?? '').isNotEmpty) m.notes!,
+          ].join(' · ')),
+          trailing: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => runOnce('game_log_screen.5', () => _deleteMeasurement(m)),
+          ),
+        ),
+      );
+
+  Future<void> _deleteMeasurement(GameMeasurement m) async {
+    final ok = await confirmDialog(context, message: 'Delete the measurement of ${m.tag} on ${fmtDateDisplay(m.date)}?', danger: true);
+    if (!ok) return;
+    await widget.repo.deleteMeasurement(m.id!);
+    if (mounted) showToast(context, 'Measurement deleted');
+  }
+
+  /// A measurement: kept for the animal's growth, and the herd register shows
+  /// it when it's the latest (Spread (RW), SCI, the bosses, Last measured).
+  Future<void> _saveMeasurement(List<GameAnimal> herd) async {
+    final tag = tagCtrl.text.trim();
+    if (tag.isEmpty) return showToast(context, 'Pick the animal', isError: true);
+    final values = <String, double?>{};
+    for (final (label, ctrl) in _measureFields) {
+      final t = ctrl.text.trim();
+      final v = parseInches(t);
+      if (t.isNotEmpty && v == null) return showToast(context, '$label: type inches, e.g. 30 4/8 or 30.5', isError: true);
+      values[label] = v;
+    }
+    if (values.values.every((v) => v == null)) return showToast(context, 'Type at least one measurement', isError: true);
+    final animal = herd.where((a) => a.tag.toLowerCase() == tag.toLowerCase()).firstOrNull;
+    final m = GameMeasurement(
+      species: widget.species,
+      tag: animal?.tag ?? tag,
+      date: toDateStr(eventDate),
+      rw: values['RW'],
+      tipTip: values['Tip-Tip'],
+      innerTipTip: values['Inner Tip-Tip'],
+      bossL: values['Boss L'],
+      bossR: values['Boss R'],
+      sci: GameMeasurement.sciOf(sci: values['SCI'], tipTip: values['Tip-Tip'], bossL: values['Boss L'], bossR: values['Boss R']),
+      notes: notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
+    );
+    await widget.repo.addMeasurement(m);
+    // The latest measurement is what the herd shows.
+    if (animal?.id != null && (animal!.measured == null || m.date.compareTo(animal.measured!) >= 0)) {
+      final changes = m.registerChanges();
+      if (!animal.hasBossColumns) changes..remove('boss_l')..remove('boss_r');
+      await widget.repo.updateAnimal(animal.id!, changes);
+    }
+    if (!mounted) return;
+    showToast(context, 'Measurement of ${m.tag} kept');
+    setState(() {
+      for (final (_, c) in _measureFields) {
+        c.clear();
+      }
+      notesCtrl.clear();
+    });
+  }
+
   IconData _iconFor(GameEventType t) => switch (t) {
         GameEventType.birth => Icons.child_care,
         GameEventType.death => Icons.heart_broken_outlined,
         GameEventType.sale => Icons.sell_outlined,
         GameEventType.purchase => Icons.add_shopping_cart_outlined,
         GameEventType.weighing => Icons.monitor_weight_outlined,
+        GameEventType.measurement => Icons.straighten,
         GameEventType.health => Icons.medical_services_outlined,
         GameEventType.campMove => Icons.map_outlined,
       };
@@ -231,6 +363,7 @@ class _GameLogScreenState extends State<GameLogScreen> {
   /// (its tag, sex, birth date, sire, dam, camp); a death or sale marks the
   /// animal; a camp move puts it in the new camp.
   Future<void> _save(List<GameAnimal> herd) async {
+    if (_isMeasurement) return _saveMeasurement(herd);
     final tag = tagCtrl.text.trim();
     final animal = herd.where((a) => a.tag.toLowerCase() == tag.toLowerCase()).firstOrNull;
     if (_isBirth) {
