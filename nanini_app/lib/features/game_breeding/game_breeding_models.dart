@@ -319,7 +319,8 @@ class GameAnimal {
         'in_calf_to': inCalfTo,
         'source': source,
         'dna': dna,
-        'photo': photo,
+        // Never the photo: it's set and removed on its own (usePhoto,
+        // removePhoto) -- saving the animal's details must not clear it.
         // Only once the register has them (else saving would fail).
         if (hasBossColumns || bossL != null) 'boss_l': bossL,
         if (hasBossColumns || bossR != null) 'boss_r': bossR,

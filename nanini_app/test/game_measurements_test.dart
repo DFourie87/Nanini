@@ -67,6 +67,11 @@ void main() {
     expect(GameAnimal.fromJson({'tag': 'T1', 'boss_l': '7"', 'boss_r': null}).hasBossColumns, isTrue);
   });
 
+  test('Saving an animal\'s details never touches its photo (it was cleared when the form left it out)', () {
+    expect(GameAnimal(species: 'Buffalo', tag: 'T1').toUpsert().containsKey('photo'), isFalse);
+    expect(GameAnimal(species: 'Buffalo', tag: 'T1', photo: 'Buffalo/T1.jpg').toUpsert().containsKey('photo'), isFalse);
+  });
+
   testWidgets('Log > Measurement: the animal\'s growth shows; a new one is kept and the register shows it', (tester) async {
     tester.view.physicalSize = const Size(900, 3200);
     tester.view.devicePixelRatio = 1;
