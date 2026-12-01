@@ -54,9 +54,10 @@ class _GameLogScreenState extends State<GameLogScreen> {
   @override
   void initState() {
     super.initState();
-    // The animal's measurements show below as its tag is picked or typed.
+    // The animal's measurements show below as its tag is picked or typed;
+    // a calf's reference (with its birth year) as its tag is typed.
     tagCtrl.addListener(() {
-      if (_isMeasurement && mounted) setState(() {});
+      if ((_isMeasurement || _isBirth) && mounted) setState(() {});
     });
   }
 
@@ -105,7 +106,7 @@ class _GameLogScreenState extends State<GameLogScreen> {
   /// The calf's tag from the sire and dam picked (unless typed over).
   void _suggestTag(List<GameAnimal> herd) {
     if (!_isBirth) return;
-    final next = suggestCalfTag(sire: sireCtrl.text, dam: damCtrl.text, taken: herd.map((a) => a.tag));
+    final next = suggestCalfTag(sire: sireCtrl.text, dam: damCtrl.text, taken: herd.map((a) => a.tag), born: toDateStr(eventDate));
     if (tagCtrl.text.trim().isEmpty || tagCtrl.text.trim() == _suggested) tagCtrl.text = next;
     _suggested = next;
   }
@@ -155,7 +156,13 @@ class _GameLogScreenState extends State<GameLogScreen> {
             InkWell(
               onTap: () => runOnce('game_log_screen.1', () async {
                 final picked = await showDatePicker(context: context, initialDate: eventDate, firstDate: DateTime(2020), lastDate: DateTime(2100));
-                if (picked != null) setState(() => eventDate = picked);
+                if (picked != null) {
+                  setState(() {
+                    eventDate = picked;
+                    // The calf's reference carries this year.
+                    _suggestTag(herd);
+                  });
+                }
               }),
               child: InputDecorator(decoration: const InputDecoration(labelText: 'Date'), child: Text(fmtDateDisplay(toDateStr(eventDate)))),
             ),
@@ -188,7 +195,10 @@ class _GameLogScreenState extends State<GameLogScreen> {
                 controller: tagCtrl,
                 decoration: InputDecoration(
                   labelText: _isBirth ? "Calf's tag number" : 'Tag number',
-                  helperText: _isBirth ? "Assigned: the sire's initial and the dam's tag (without her birth year) -- change it if needed" : null,
+                  helperText: _isBirth
+                      ? "Assigned: the sire's initial and the dam's tag number -- change it if needed. "
+                          'Reference: ${withBirthYear(tagCtrl.text.trim().isEmpty ? '...' : tagCtrl.text.trim(), toDateStr(eventDate))}'
+                      : null,
                 ),
               )
             else
@@ -364,7 +374,8 @@ class _GameLogScreenState extends State<GameLogScreen> {
   /// animal; a camp move puts it in the new camp.
   Future<void> _save(List<GameAnimal> herd) async {
     if (_isMeasurement) return _saveMeasurement(herd);
-    final tag = tagCtrl.text.trim();
+    // A calf's reference: its tag number and birth year (TT16-26).
+    final tag = _isBirth ? withBirthYear(tagCtrl.text.trim(), toDateStr(eventDate)) : tagCtrl.text.trim();
     final animal = herd.where((a) => a.tag.toLowerCase() == tag.toLowerCase()).firstOrNull;
     if (_isBirth) {
       if (damCtrl.text.trim().isEmpty) return showToast(context, 'Pick the dam (mother)', isError: true);

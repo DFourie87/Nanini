@@ -361,6 +361,7 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
                 },
               ),
             ]),
+            if (a.earTag != a.tag) row('Ear tag', a.earTag),
             row('Sex', switch (a.sex) { 'F' => 'Female', 'M' => 'Male', _ => 'Not known yet' }),
             row('Born', bornWithAge(a.born, widget.today ?? DateTime.now())),
             row('Subspecies', a.subspecies),
@@ -459,7 +460,10 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
             width: 420,
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                TextField(controller: tag, decoration: const InputDecoration(labelText: 'Tag')),
+                TextField(
+                  controller: tag,
+                  decoration: const InputDecoration(labelText: 'Tag', helperText: 'The birth year is added to a tag number: T16 born 2016 -> T16-16'),
+                ),
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Name (optional)')),
                 DropdownButtonFormField<String?>(
                   initialValue: sex,
@@ -541,7 +545,8 @@ class _GameBloodlineScreenState extends State<GameBloodlineScreen> {
       await widget.repo.saveAnimal(GameAnimal(
         id: a?.id,
         species: widget.species,
-        tag: tag.text.trim(),
+        // Its reference: the tag number and birth year (T16-16).
+        tag: withBirthYear(tag.text.trim(), v(born)),
         name: v(name),
         sex: sex,
         born: v(born),

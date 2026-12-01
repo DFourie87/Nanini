@@ -15,19 +15,45 @@ String gameEventTypeLabel(GameEventType t) => switch (t) {
 /// camp (birth/purchase) or a later move between camps.
 bool gameEventCarriesCamp(GameEventType t) => t == GameEventType.birth || t == GameEventType.purchase || t == GameEventType.campMove;
 
-/// A calf's tag the way the herd's are made: its sire's initial and its
-/// dam's tag (Shingwedzi x PO20 -> SPO20); when that's taken, 2, 3 ... in
-/// front (2SPO20). The year the dam was born at the end of her tag (the -21
-/// of D²SJ26-21) isn't the calf's, so it's left off. Empty without a dam.
-String suggestCalfTag({String? sire, String? dam, required Iterable<String> taken}) {
-  final d = (dam ?? '').trim().replaceFirst(RegExp(r'\s*-\s*(\d{2}|\d{4})$'), '');
+/// A birth year at the end of a reference: "-21" (or "-2021").
+final _yearEnd = RegExp(r'\s*-\s*(\d{2}|\d{4})$');
+
+/// The ear tag number in a reference: "TT16-16" -> "TT16" (its birth year off).
+String earTagOf(String tag) => tag.trim().replaceFirst(_yearEnd, '');
+
+/// The last two digits of the year in [born] ("2016", "2016-10-01"): "16".
+String? birthYearSuffix(String? born) {
+  final m = RegExp(r'^(\d{4})').firstMatch((born ?? '').trim());
+  return m?.group(1)!.substring(2);
+}
+
+/// An animal's reference: its tag number and birth year -- "TT16-16" -- so
+/// two calves of the same bull and cow (both "Lvs1O54") are told apart by
+/// the year they were born (Lvs1O54-20, Lvs1O54-21). Left as it is when it
+/// already ends in a year, when the birth year isn't known, or for a name
+/// without a number (Tornado, Eben).
+String withBirthYear(String tag, String? born) {
+  final t = tag.trim();
+  final yy = birthYearSuffix(born);
+  if (yy == null || !RegExp(r'\d').hasMatch(t) || _yearEnd.hasMatch(t)) return t;
+  return '$t-$yy';
+}
+
+/// A calf's tag number the way the herd's are made: its sire's initial and
+/// its dam's tag number (Tornado x T16 -> TT16); the dam's birth year (the
+/// -21 of D²SJ26-21) isn't the calf's, so it's left off. Its reference adds
+/// the calf's own birth [born] year (TT16-26); when that's taken (a second
+/// calf of the pair in one year), 2, 3 ... in front (2TT16). Empty without a dam.
+String suggestCalfTag({String? sire, String? dam, required Iterable<String> taken, String? born}) {
+  final d = earTagOf(dam ?? '');
   if (d.isEmpty) return '';
   final initial = RegExp(r'[A-Za-z0-9]').firstMatch((sire ?? '').trim())?.group(0)?.toUpperCase() ?? '';
   final base = '$initial$d';
   final used = {for (final t in taken) t.trim().toLowerCase()};
-  if (!used.contains(base.toLowerCase())) return base;
+  bool free(String tag) => !used.contains(withBirthYear(tag, born).toLowerCase());
+  if (free(base)) return base;
   for (var n = 2;; n++) {
-    if (!used.contains('$n$base'.toLowerCase())) return '$n$base';
+    if (free('$n$base')) return '$n$base';
   }
 }
 
@@ -262,6 +288,9 @@ class GameAnimal {
 
   /// "Kyle × R65", "Kyle × ?", or null when neither parent is known.
   String? get parents => (sire ?? '').isEmpty && (dam ?? '').isEmpty ? null : '${(sire ?? '').isEmpty ? '?' : sire} × ${(dam ?? '').isEmpty ? '?' : dam}';
+
+  /// The number on its ear tag: its reference without the birth year (TT16-16 -> TT16).
+  String get earTag => earTagOf(tag);
 
   /// The tag, with the name when it's not the same: "Eben", "SPO20".
   String get label => (name ?? '').isEmpty || name == tag ? tag : '$tag ($name)';

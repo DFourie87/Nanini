@@ -21,4 +21,24 @@ void main() {
     // No dam: nothing to suggest.
     expect(suggestCalfTag(sire: 'Thor', dam: '', taken: herd), '');
   });
+
+  test('References with the birth year: two calves of the same pair told apart by the year', () {
+    expect(withBirthYear('TT16', '2016-10-01'), 'TT16-16');
+    expect(withBirthYear('T16', '2016'), 'T16-16');
+    expect(withBirthYear('Kr65-19', '2019'), 'Kr65-19'); // already has it
+    expect(withBirthYear('T16', null), 'T16'); // year not known
+    expect(withBirthYear('Tornado', '2014'), 'Tornado'); // a name, not a number
+    expect(earTagOf('Lvs1O54-20'), 'Lvs1O54');
+    expect(earTagOf('Kr65-2019'), 'Kr65');
+    expect(earTagOf('Eben'), 'Eben');
+    expect(GameAnimal(species: 'Buffalo', tag: 'TT16-16').earTag, 'TT16');
+    // Levubu x s1O54: a calf in 2020 and one in 2021 -- the same tag number.
+    final herd = ['s1O54-15', 'Lvs1O54-20'];
+    expect(suggestCalfTag(sire: 'Levubu', dam: 's1O54-15', taken: herd, born: '2021-11-02'), 'Ls1O54');
+    expect(withBirthYear('Ls1O54', '2021-11-02'), 'Ls1O54-21');
+    // Already a calf of the pair that year: numbered.
+    expect(suggestCalfTag(sire: 'Levubu', dam: 's1O54-15', taken: [...herd, 'Ls1O54-21'], born: '2021-12-01'), '2Ls1O54');
+    // Tornado x T16-16 -> TT16, born 2026: TT16-26.
+    expect(withBirthYear(suggestCalfTag(sire: 'Tornado', dam: 'T16-16', taken: herd, born: '2026-12-01'), '2026-12-01'), 'TT16-26');
+  });
 }

@@ -27,6 +27,12 @@ class _Repo extends GameBreedingRepository {
   Future<void> addMeasurement(GameMeasurement m) async => added.add(m);
   @override
   Future<void> updateAnimal(String id, Map<String, dynamic> fields) async => updated[id] = fields;
+  final saved = <GameAnimal>[];
+  final events = <GameEvent>[];
+  @override
+  Future<void> saveAnimal(GameAnimal a) async => saved.add(a);
+  @override
+  Future<void> addEvent(GameEvent e) async => events.add(e);
 }
 
 void main() {
@@ -122,5 +128,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.added, isEmpty);
     expect(find.text('RW: type inches, e.g. 30 4/8 or 30.5'), findsOneWidget);
+  });
+
+  testWidgets('Log > Birth: the calf is kept by its tag number and birth year', (tester) async {
+    tester.view.physicalSize = const Size(900, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _Repo();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: GameLogScreen(repo: repo, species: 'Buffalo'))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(DropdownMenu<String>, 'Dam (mother)'), 'T2');
+    await tester.enterText(find.widgetWithText(TextField, "Calf's tag number"), 'TT2');
+    await tester.pumpAndSettle();
+    final yy = DateTime.now().year.toString().substring(2);
+    expect(find.textContaining('Reference: TT2-$yy'), findsOneWidget);
+    await tester.tap(find.text('Log event'));
+    await tester.pumpAndSettle();
+    expect(repo.saved.single.tag, 'TT2-$yy');
+    expect(repo.events.single.tagNumber, 'TT2-$yy');
   });
 }
