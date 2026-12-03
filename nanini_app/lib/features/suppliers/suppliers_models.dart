@@ -35,6 +35,10 @@ class Supplier {
   final double openingBalance;
   final String? openingDate;
 
+  /// An opening balance is set -- also R0 on a day (nothing owed then, e.g.
+  /// 1 Oct): it replaces the statements, invoices and payments before it.
+  bool get hasOpening => openingBalance != 0 || openingDate != null;
+
   /// Where to pay them.
   final String? bankName;
   final String? bankAccountHolder;
@@ -446,7 +450,7 @@ class SupplierAccount {
       if (billStart != null && billOpening != 0) (billStart, -1, null, null),
       // What was owed when the day began: at the end of the day before (after
       // that day's documents) -- it replaces what's in the app from before.
-      if (billStart == null && supplier.openingBalance != 0)
+      if (billStart == null && supplier.hasOpening)
         (supplier.openingDate == null ? '0000-00-00' : _dayBefore(supplier.openingDate!), 4, null, null),
       for (final d in docs) (d.date, d.kind == SupplierDocKind.statement ? 3 : 1, d, null),
       for (final p in payments)
@@ -542,7 +546,7 @@ class SupplierAccount {
   /// so they don't count. A wrong date -- e.g. the day the supplier was added
   /// instead of 1 March. (Ones before 1 March belong to the opening balance.)
   int get hiddenByOpening {
-    final od = supplier.openingBalance != 0 ? supplier.openingDate : null;
+    final od = supplier.hasOpening ? supplier.openingDate : null;
     if (od == null || docs.any((d) => d.isBill)) return 0;
     final d0 = DateTime.parse(od);
     final yearStart = '${d0.month >= 3 ? d0.year : d0.year - 1}-03-01';
@@ -572,7 +576,7 @@ class SupplierAccount {
   /// credit notes after it settle the oldest first.
   List<PayableBy> get payable {
     // An opening balance replaces statements, invoices and payments from before its date.
-    final od = supplier.openingBalance != 0 ? supplier.openingDate : null;
+    final od = supplier.hasOpening ? supplier.openingDate : null;
     // With invoices captured: from the opening balance (else the first
     // statement), our own invoices and payments. Without: from the latest statement.
     final base = _keepsInvoices
@@ -581,7 +585,7 @@ class SupplierAccount {
             ? latestStatement
             : _statements.where((s) => s.date.compareTo(od) >= 0).firstOrNull;
     final check = base == null ? null : statements.where((c) => c.statement.id == base.id).firstOrNull;
-    final opening = supplier.openingBalance != 0 && base == null;
+    final opening = supplier.hasOpening && base == null;
     bool after(String d) => base != null ? d.compareTo(base.date) > 0 : od == null || d.compareTo(od) >= 0;
     final owing = <(String date, int order, String due, String label, double amount)>[
       if (check != null && check.overdue > 0) (base!.date, 0, base.date, 'Already due on the statement', check.overdue),

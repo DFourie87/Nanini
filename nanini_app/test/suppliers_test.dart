@@ -50,6 +50,24 @@ final _vertical = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirecti
 double _r15(double incl) => ((incl - incl / 1.15) * 100).roundToDouble() / 100;
 
 void main() {
+  test('An opening balance of R0 on a day counts: statements before it (no invoices kept then) no longer leave a balance', () {
+    final docs = [
+      SupplierDoc(id: 's0', supplierId: 'x', kind: SupplierDocKind.statement, date: '2026-03-17', amount: 1286.98),
+      SupplierDoc(id: 's1', supplierId: 'x', kind: SupplierDocKind.statement, date: '2026-08-06', amount: 150480),
+      SupplierDoc(id: 'i1', supplierId: 'x', kind: SupplierDocKind.invoice, date: '2026-10-21', amount: 1000, reference: 'INV1'),
+      SupplierDoc(id: 's2', supplierId: 'x', kind: SupplierDocKind.statement, date: '2026-10-29', amount: 1000),
+    ];
+    final paid = [SupplierPayment(id: 'q1', supplierId: 'x', date: '2026-11-06', amount: 1000)];
+    // Without it: the first statement's balance stays.
+    expect(SupplierAccount(Supplier(id: 'x', name: 'Fuel Co'), docs, paid).due, 1286.98);
+    // R0 on 1 Oct: nothing owed then -- the invoice and payment leave R0.
+    final s = Supplier(id: 'x', name: 'Fuel Co', openingBalance: 0, openingDate: '2026-10-01');
+    expect(s.hasOpening, isTrue);
+    expect(SupplierAccount(s, docs, paid).due, 0);
+    expect(SupplierAccount(s, docs, paid).payable, isEmpty);
+    expect(Supplier(id: 'x', name: 'Fuel Co').hasOpening, isFalse);
+  });
+
   test('amount due = opening + invoices - credit notes - payments; statements checked against it', () {
     final a = SupplierAccount(agri, docs, payments);
     // Ours: 1000 opening + 500 + 250 invoices - 50 credit - 300 paid = 1400. The

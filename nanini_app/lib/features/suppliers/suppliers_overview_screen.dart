@@ -115,7 +115,7 @@ List<Widget> supplierDetailsSection(BuildContext ctx, SuppliersData data, Suppli
         final code => data.accountLabel(code),
       }),
     info('Our account no.', s.accountNo),
-    if (s.openingBalance != 0) info('Opening balance', '${fmtRCents(s.openingBalance)} on ${s.openingDate == null ? '?' : fmtDateDisplay(s.openingDate)}'),
+    if (s.hasOpening) info('Opening balance', '${fmtRCents(s.openingBalance)} on ${s.openingDate == null ? '?' : fmtDateDisplay(s.openingDate)}'),
     info('Contact person', s.contact),
     info('Phone', s.phone, copy: true),
     info('Email', s.email, copy: true),
@@ -138,7 +138,7 @@ Future<void> editSupplier(BuildContext context, SuppliersData data, {Supplier? s
   final contact = TextEditingController(text: s?.contact);
   final phone = TextEditingController(text: s?.phone);
   final email = TextEditingController(text: s?.email);
-  final opening = TextEditingController(text: s == null || s.openingBalance == 0 ? '' : s.openingBalance.toStringAsFixed(2));
+  final opening = TextEditingController(text: s == null || !s.hasOpening ? '' : s.openingBalance.toStringAsFixed(2));
   // Unless set: the start of the tax year (1 March), not today -- an opening
   // balance dated today would replace everything captured before it.
   final now = DateTime.now();
@@ -215,7 +215,7 @@ Future<void> editSupplier(BuildContext context, SuppliersData data, {Supplier? s
                   decoration: const InputDecoration(
                     labelText: 'Opening balance (optional)',
                     prefixText: 'R',
-                    helperText: 'What we owed them when the day below began (e.g. 1 March)',
+                    helperText: 'What we owed them when the day below began (e.g. 1 March); 0 when nothing was owed, empty for none',
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -353,7 +353,9 @@ Future<void> editSupplier(BuildContext context, SuppliersData data, {Supplier? s
           FilledButton(
             onPressed: () => runOnce('suppliers_overview_screen.4', () async {
               if (name.text.trim().isEmpty) return setLocal(() => error = 'Type the supplier name.');
-              final ob = opening.text.trim().isEmpty ? 0.0 : parseNum(opening.text);
+              // Empty: no opening balance; 0: nothing owed on that day (it still counts).
+              final noOpening = opening.text.trim().isEmpty;
+              final ob = noOpening ? 0.0 : parseNum(opening.text);
               if (ob == null) return setLocal(() => error = 'Opening balance: type an amount.');
               final d = int.tryParse(days.text.trim());
               if (d == null || d < 0 || d > 365) return setLocal(() => error = 'Payment terms: type the number of days.');
@@ -367,7 +369,7 @@ Future<void> editSupplier(BuildContext context, SuppliersData data, {Supplier? s
                 phone: phone.text,
                 email: email.text,
                 openingBalance: (ob * 100).roundToDouble() / 100,
-                openingDate: ob == 0 ? null : toDateStr(openingDate),
+                openingDate: noOpening ? null : toDateStr(openingDate),
                 bankName: bank.text,
                 bankAccountHolder: holder.text,
                 bankAccountNo: acc,
