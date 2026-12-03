@@ -4,6 +4,7 @@ import '../../core/formatters.dart';
 import '../../core/widgets/dialog_error.dart';
 import '../../theme/nanini_theme.dart';
 import 'suppliers_data.dart';
+import 'suppliers_models.dart';
 
 /// What we owe suppliers and when: the total, then who to pay by which day
 /// and how much (what's already due first), and who owes us (in credit).
@@ -38,9 +39,7 @@ class SuppliersDueScreen extends StatelessWidget {
     final inCredit = credit.fold<double>(0, (s, a) => s - a.due);
     // Net: what we owe less what suppliers owe us.
     final total = (((owed - inCredit) * 100).roundToDouble()) / 100;
-    // As at the last day the bank statements cover (payments after it aren't known yet).
-    final latestPaid = (data.payments ?? const []).map((p) => p.date).fold<String?>(null, (m, d) => m == null || d.compareTo(m) > 0 ? d : m);
-    final asAt = data.bankDate ?? latestPaid;
+    final asAt = suppliersAsAt(data.bankDate, data.payments ?? const []);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -127,4 +126,15 @@ class SuppliersDueScreen extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// The day the suppliers' balances are known up to: the last day the bank
+/// statements cover, or the last payment brought in from Xero when later
+/// (Xero's bank feed runs ahead of the statements imported on the office PC).
+/// Without a bank date: the last payment.
+String? suppliersAsAt(String? bankDate, List<SupplierPayment> payments) {
+  String? latest(Iterable<String> days) => days.fold<String?>(null, (m, d) => m == null || d.compareTo(m) > 0 ? d : m);
+  final fromXero = latest(payments.where((p) => (p.notes ?? '').startsWith('From Xero')).map((p) => p.date));
+  if (bankDate == null) return latest(payments.map((p) => p.date));
+  return fromXero != null && fromXero.compareTo(bankDate) > 0 ? fromXero : bankDate;
 }

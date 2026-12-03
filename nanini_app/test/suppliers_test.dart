@@ -9,6 +9,7 @@ import 'package:nanini_app/features/expenses/expenses_models.dart';
 import 'package:nanini_app/features/suppliers/suppliers_data.dart';
 import 'package:nanini_app/features/suppliers/suppliers_home_screen.dart';
 import 'package:nanini_app/features/suppliers/suppliers_inbox_screen.dart';
+import 'package:nanini_app/features/suppliers/suppliers_due_screen.dart';
 import 'package:nanini_app/features/suppliers/suppliers_models.dart';
 import 'package:nanini_app/features/suppliers/suppliers_overview_screen.dart';
 import 'package:nanini_app/features/suppliers/suppliers_photo.dart';
@@ -50,6 +51,17 @@ final _vertical = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirecti
 double _r15(double incl) => ((incl - incl / 1.15) * 100).roundToDouble() / 100;
 
 void main() {
+  test('Suppliers as at: the bank statements\' last day, or the last payment from Xero when later', () {
+    final pays = [
+      SupplierPayment(id: 'a', supplierId: 'x', date: '2026-11-20', amount: 1, notes: 'From the ABSA bank statement (CSV).'),
+      SupplierPayment(id: 'b', supplierId: 'x', date: '2026-12-01', amount: 1, notes: 'From Xero: Bill INV1 (Xero 1)'),
+    ];
+    expect(suppliersAsAt('2026-11-24', pays), '2026-12-01');
+    expect(suppliersAsAt('2026-12-05', pays), '2026-12-05');
+    expect(suppliersAsAt('2026-11-24', pays.take(1).toList()), '2026-11-24');
+    expect(suppliersAsAt(null, pays), '2026-12-01');
+  });
+
   test('An opening balance of R0 on a day counts: statements before it (no invoices kept then) no longer leave a balance', () {
     final docs = [
       SupplierDoc(id: 's0', supplierId: 'x', kind: SupplierDocKind.statement, date: '2026-03-17', amount: 1286.98),
