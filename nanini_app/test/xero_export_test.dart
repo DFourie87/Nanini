@@ -77,6 +77,20 @@ void main() {
     expect(rows[1][h['TaxAmount']!], '');
   });
 
+  test('a statement is never a bill in Xero: only its invoices are (made-up figures)', () {
+    final fuel = Supplier(id: 'f1', name: 'Fuel Co', category: '3500 - Fuel');
+    final statements = [
+      SupplierDoc(id: 's1', supplierId: 'f1', kind: SupplierDocKind.statement, date: '2026-10-29', amount: 75000),
+      SupplierDoc(id: 's2', supplierId: 'f1', kind: SupplierDocKind.statement, date: '2026-11-19', amount: 80000),
+    ];
+    // Only statements kept: nothing to Xero.
+    expect(xeroBills(purchasesFor([SupplierAccount(fuel, statements, const [])], const [], const [], '2026-09-01', '2026-11-30')), isEmpty);
+    // With the invoice: the invoice only.
+    final inv = SupplierDoc(id: 'i1', supplierId: 'f1', kind: SupplierDocKind.invoice, date: '2026-11-18', amount: 91740, reference: 'INV1', vatAmount: 11966.09);
+    final bills = xeroBills(purchasesFor([SupplierAccount(fuel, [...statements, inv], const [])], const [], const [], '2026-09-01', '2026-11-30'));
+    expect(bills.map((b) => (b.number, b.total)), [('INV1', 91740.0)]);
+  });
+
   test('tobacco: 15% VAT exactly as on the invoice; packing and handling to Packaging', () {
     final r = report('t', 'tobacco', 'Universal Leaf South Africa', 'ULSA006667', '2026-09-01',
         gross: 1000.03, vatOnSales: 150.01, commission: 30, vat: 4.5, nett: 1115.54);

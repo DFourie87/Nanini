@@ -756,7 +756,7 @@ class PurchaseLine {
   final String? account;
   final GlSource source;
 
-  /// "Charges per statement" (no invoices kept for the supplier).
+  /// From a bill's statement (the earlier bills' charges, expensed when paid).
   final bool fromStatement;
 }
 
@@ -859,15 +859,9 @@ List<PurchaseLine> purchasesFor(List<SupplierAccount> accounts, List<DocLine> li
       out.add(PurchaseLine(
           supplier: s, doc: first, description: '${l.label} (VAT on the amount paid)', excl: _r(l.amount - vat), vat: vat, account: acc, source: src, fromStatement: true));
     }
-    // Only statements kept for the supplier: what each statement charged.
-    if (!a.docs.any((d) => d.kind == SupplierDocKind.invoice)) {
-      for (final l in a.ledger.where((l) => l.label == 'Charges per statement' && inPeriod(l.date) && l.doc?.purchasesAmount == null)) {
-        if (l.amount == 0) continue;
-        final (acc, src) = accountFor(null, null);
-        out.add(PurchaseLine(
-            supplier: s, doc: l.doc!, description: 'Charges per statement (less payments, incl. VAT)', excl: l.amount, vat: null, account: acc, source: src, fromStatement: true));
-      }
-    }
+    // A statement is never a purchase: it only checks the balance. (Eskom's
+    // and the municipality's accounts -- an invoice and statement in one --
+    // are, with their charges read as purchases_amount.)
   }
   out.sort((x, y) {
     final c = x.supplier.name.toLowerCase().compareTo(y.supplier.name.toLowerCase());
