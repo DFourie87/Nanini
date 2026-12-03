@@ -866,11 +866,22 @@ def merge_pdfs(first, extras):
 MIN_PHOTO = 40 * 1024
 
 
+def is_photo(part):
+    """A JPEG or PNG attachment -- also one sent as a plain file
+    (application/octet-stream, e.g. Sage One's "FDN15741.jpeg")."""
+    if part.get_content_maintype() == "image":
+        return part.get_content_subtype().lower() in ("jpeg", "jpg", "png")
+    if part.get_content_type() == "application/octet-stream":
+        name = (part.get_filename() or "").lower()
+        return name.endswith((".jpg", ".jpeg", ".png"))
+    return False
+
+
 def email_photos(msg):
     """The photos attached to the email: [(name, bytes)]."""
     out = []
     for n, part in enumerate(msg.walk()):
-        if part.get_content_maintype() != "image" or part.get_content_subtype().lower() not in ("jpeg", "jpg", "png"):
+        if part.is_multipart() or not is_photo(part):
             continue
         if part.get_content_disposition() != "attachment" and not part.get_filename():
             continue
@@ -2011,6 +2022,8 @@ def process_message(raw, msg_id, suppliers, app, log=print):
     parts = []
     texts = {}
     for n, part in enumerate(attachment_parts(msg)):
+        if is_photo(part):
+            continue  # a photo (a delivery note): kept with the invoice, see email_photos
         name = part.get_filename() or f"document-{n + 1}.pdf"
         if part.get_content_type() not in ("application/pdf", "application/octet-stream") and not (part.get_filename() or "").lower().endswith(".pdf"):
             continue

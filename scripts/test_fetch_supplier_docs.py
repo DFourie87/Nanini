@@ -1291,6 +1291,16 @@ class AttachmentBytes(unittest.TestCase):
             self.assertEqual([p.get_filename() for p in found], ["INV0012470.pdf"])
             self.assertEqual(f.pdf_bytes(found[0].get_payload(decode=True)), pdf)
 
+    def test_a_photo_sent_as_a_plain_file_is_a_photo_not_a_skipped_pdf(self):
+        from email.message import EmailMessage
+        jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 60000
+        msg = EmailMessage()
+        msg.set_content("Invoice attached")
+        msg.add_attachment(b"%PDF-1.4\n%%EOF", maintype="application", subtype="pdf", filename="Invoice - INV1.pdf")
+        msg.add_attachment(jpeg, maintype="application", subtype="octet-stream", filename="FDN15741.jpeg")
+        self.assertEqual([n for n, _ in f.email_photos(msg)], ["FDN15741.jpeg"])
+        self.assertEqual([p.get_filename() for p in f.attachment_parts(msg) if not f.is_photo(p)], ["Invoice - INV1.pdf"])
+
 
 if __name__ == "__main__":
     unittest.main()
