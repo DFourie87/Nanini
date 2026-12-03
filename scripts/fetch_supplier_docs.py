@@ -42,6 +42,8 @@ Needs the Supabase secret key (scripts/supabase_secret_key.txt) like the
 sales import, and docs/sql/suppliers.sql + suppliers_email.sql run once.
 """
 import argparse
+import base64
+import binascii
 import datetime as dt
 import email
 import email.policy
@@ -60,6 +62,25 @@ SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 SEEN_FILE = SCRIPT_DIR / "supplier_gmail_seen.json"
 BUCKET = "supplier-docs"
 MAX_PDF = 15 * 1024 * 1024
+
+
+def pdf_bytes(raw):
+    """The PDF in an attachment's bytes, or None: as it is; with a few bytes
+    in front of it (Sage One); or base64-encoded once more ("JVBERi..." is
+    "%PDF-" in base64)."""
+    start = raw.find(b"%PDF", 0, 65536)
+    if start >= 0:
+        return raw[start:]
+    text = raw.strip()
+    at = text.find(b"JVBERi", 0, 65536)
+    if at >= 0:
+        try:
+            inner = base64.b64decode(b"".join(text[at:].split()), validate=False)
+        except (ValueError, binascii.Error):
+            return None
+        start = inner.find(b"%PDF", 0, 1024)
+        return inner[start:] if start >= 0 else None
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1982,12 +2003,11 @@ def process_message(raw, msg_id, suppliers, app, log=print):
             continue  # a leaflet, not an invoice or statement
         if by_file and not any(f in name.lower() for c in candidates for f in c.get("files", [])):
             continue  # matched by another PDF's name: only those PDFs
-        pdf = part.get_payload(decode=True) or b""
-        start = pdf.find(b"%PDF", 0, 1024)  # some systems put a few bytes in front of it (Sage One)
-        if start > 0:
-            pdf = pdf[start:]
-        if start < 0 or len(pdf) > MAX_PDF:
-            log(f"  Skipped {name} from {sender} (not a PDF, or over 15 MB)")
+        raw = part.get_payload(decode=True) or b""
+        pdf = pdf_bytes(raw)
+        if pdf is None or len(pdf) > MAX_PDF:
+            log(f"  Skipped {name} from {sender} (not a PDF, or over 15 MB: {part.get_content_type()}, "
+                f"{len(raw):,} bytes, starts {raw[:24]!r})")
             continue
         docs = documents_in(name, pdf, subject, sent)
         if len(docs) > 1:

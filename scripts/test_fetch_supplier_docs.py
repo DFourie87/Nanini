@@ -1259,5 +1259,17 @@ class BfFuels(unittest.TestCase):
         self.assertEqual(f.diesel_on(BF_INVOICE, 40000.0), {"litres": 2000.0, "delivery_note": None, "cost": 40000.0})
 
 
+class AttachmentBytes(unittest.TestCase):
+    def test_a_pdf_as_it_is_with_bytes_in_front_or_base64_once_more(self):
+        import base64
+        pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
+        self.assertEqual(f.pdf_bytes(pdf), pdf)
+        self.assertEqual(f.pdf_bytes(b"\x00\x01junk" + pdf), pdf)
+        self.assertEqual(f.pdf_bytes(b"x" * 5000 + pdf), pdf)  # further in than 1 KB
+        wrapped = base64.encodebytes(pdf)  # Sage One: base64 again, in lines
+        self.assertEqual(f.pdf_bytes(wrapped), pdf)
+        self.assertIsNone(f.pdf_bytes(b"<html>Click here to view your invoice</html>"))
+
+
 if __name__ == "__main__":
     unittest.main()
