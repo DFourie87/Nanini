@@ -65,6 +65,11 @@ void main() {
     expect(s.hasOpening, isTrue);
     expect(SupplierAccount(s, docs, paid).due, 0);
     expect(SupplierAccount(s, docs, paid).payable, isEmpty);
+    // The statements before it are left out: no "Statement differs" for them, the opening line R0.
+    final acc = SupplierAccount(s, docs, paid);
+    expect(acc.ledger.where((l) => l.doc?.id == 's0' || l.doc?.id == 's1'), isEmpty);
+    expect(acc.ledger.firstWhere((l) => l.kind == LedgerKind.opening).amount, 0);
+    expect(acc.statements.map((c) => (c.statement.id, c.matches)), [('s2', true)]);
     expect(Supplier(id: 'x', name: 'Fuel Co').hasOpening, isFalse);
   });
 

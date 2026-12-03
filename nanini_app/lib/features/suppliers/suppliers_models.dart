@@ -418,6 +418,15 @@ class SupplierAccount {
   /// On a day: invoices and credit notes, then payments, then the statement.
   late final List<LedgerLine> ledger = _buildLedger();
 
+  /// A statement dated before the opening balance (no Eskom-type bills): the
+  /// opening balance replaces it -- it's left out of the account.
+  bool _beforeOpening(SupplierDoc d) =>
+      d.kind == SupplierDocKind.statement &&
+      supplier.hasOpening &&
+      supplier.openingDate != null &&
+      d.date.compareTo(supplier.openingDate!) < 0 &&
+      !docs.any((x) => x.isBill);
+
   /// What we had owing just before each statement (by statement id).
   final Map<String, double> _beforeStatement = {};
 
@@ -452,7 +461,9 @@ class SupplierAccount {
       // that day's documents) -- it replaces what's in the app from before.
       if (billStart == null && supplier.hasOpening)
         (supplier.openingDate == null ? '0000-00-00' : _dayBefore(supplier.openingDate!), 4, null, null),
-      for (final d in docs) (d.date, d.kind == SupplierDocKind.statement ? 3 : 1, d, null),
+      // A statement from before the opening balance: replaced by it, nothing to check.
+      for (final d in docs)
+        if (!_beforeOpening(d)) (d.date, d.kind == SupplierDocKind.statement ? 3 : 1, d, null),
       for (final p in payments)
         if (billStart == null || p.date.compareTo(billStart) >= 0) (p.date, 2, null, p),
     ]..sort((a, b) {
@@ -618,7 +629,7 @@ class SupplierAccount {
   /// it -- when invoices are captured for the supplier and it isn't the first
   /// line of the account.
   late final List<StatementCheck> statements = [
-    for (final s in _statements)
+    for (final s in _statements.where((s) => !_beforeOpening(s)))
       StatementCheck(
         statement: s,
         ours: () {
