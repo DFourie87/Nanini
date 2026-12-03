@@ -1270,6 +1270,27 @@ class AttachmentBytes(unittest.TestCase):
         self.assertEqual(f.pdf_bytes(wrapped), pdf)
         self.assertIsNone(f.pdf_bytes(b"<html>Click here to view your invoice</html>"))
 
+    def test_a_pdf_inside_an_attached_part_of_parts(self):
+        # Sage One: the invoice in a multipart/mixed attachment.
+        from email.message import EmailMessage
+        pdf = b"%PDF-1.4\n%%EOF"
+        inner = EmailMessage()
+        inner.set_content("See attached")
+        inner.add_attachment(pdf, maintype="application", subtype="pdf", filename="INV0012470.pdf")
+        msg = EmailMessage()
+        msg["Subject"] = "Invoice"
+        msg.set_content("Your invoice")
+        msg.add_attachment(inner)  # an attached email
+        wrapper = EmailMessage()
+        wrapper.set_content("x")
+        wrapper.make_mixed()
+        wrapper.attach(inner)
+        wrapper.get_payload()[-1].add_header("Content-Disposition", "attachment")
+        for m in (msg, wrapper):
+            found = [p for p in f.attachment_parts(m) if p.get_content_type() == "application/pdf"]
+            self.assertEqual([p.get_filename() for p in found], ["INV0012470.pdf"])
+            self.assertEqual(f.pdf_bytes(found[0].get_payload(decode=True)), pdf)
+
 
 if __name__ == "__main__":
     unittest.main()

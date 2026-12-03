@@ -64,6 +64,21 @@ BUCKET = "supplier-docs"
 MAX_PDF = 15 * 1024 * 1024
 
 
+def attachment_parts(msg):
+    """An email's attachments, also those inside an attached part of parts
+    (Sage One's invoice in a multipart/mixed attachment) or an attached email."""
+    for part in msg.iter_attachments():
+        if part.is_multipart():
+            yield from (p for p in part.walk() if not p.is_multipart())
+        elif part.get_content_type() == "message/rfc822":
+            inner = part.get_payload()
+            for m in inner if isinstance(inner, list) else [inner]:
+                if hasattr(m, "iter_attachments"):
+                    yield from attachment_parts(m)
+        else:
+            yield part
+
+
 def pdf_bytes(raw):
     """The PDF in an attachment's bytes, or None: as it is; with a few bytes
     in front of it (Sage One); or base64-encoded once more ("JVBERi..." is
@@ -1995,9 +2010,9 @@ def process_message(raw, msg_id, suppliers, app, log=print):
     subject = str(msg.get("Subject", "") or "")
     parts = []
     texts = {}
-    for n, part in enumerate(msg.iter_attachments()):
+    for n, part in enumerate(attachment_parts(msg)):
         name = part.get_filename() or f"document-{n + 1}.pdf"
-        if part.get_content_type() != "application/pdf" and not name.lower().endswith(".pdf"):
+        if part.get_content_type() not in ("application/pdf", "application/octet-stream") and not (part.get_filename() or "").lower().endswith(".pdf"):
             continue
         if IGNORE_NAMES.search(name):
             continue  # a leaflet, not an invoice or statement
