@@ -2025,7 +2025,10 @@ def process_message(raw, msg_id, suppliers, app, log=print):
         if is_photo(part):
             continue  # a photo (a delivery note): kept with the invoice, see email_photos
         name = part.get_filename() or f"document-{n + 1}.pdf"
-        if part.get_content_type() not in ("application/pdf", "application/octet-stream") and not (part.get_filename() or "").lower().endswith(".pdf"):
+        # A PDF: by its type or its name; a plain file only without another kind of name (an .xls passes by).
+        filename = (part.get_filename() or "").lower()
+        octet = part.get_content_type() == "application/octet-stream" and (not filename or "." not in filename)
+        if part.get_content_type() != "application/pdf" and not octet and not filename.endswith(".pdf"):
             continue
         if IGNORE_NAMES.search(name):
             continue  # a leaflet, not an invoice or statement
