@@ -1,5 +1,6 @@
 import '../delivery/delivery_models.dart' show MarketAgent;
 import '../delivery/pallet_stock.dart' show palletInvoiceNumber;
+import '../petty_cash/cash_slip_models.dart' show BankLine;
 import '../sales/sales_customers_models.dart';
 import '../sales/sales_models.dart';
 import '../suppliers/suppliers_models.dart';
@@ -502,4 +503,30 @@ List<XeroPaymentToMatch> xeroPaymentsToMatch({
   }
   out.sort((a, b) => '${b.date}${b.customer}'.compareTo('${a.date}${a.customer}'));
   return out;
+}
+
+/// Xero's ABSA bank account (the current account the bank lines come from).
+({String id, String name, String code})? absaBankAccount(List<({String id, String name, String code})> banks) {
+  for (final b in banks) {
+    if (b.name.toLowerCase().contains('absa')) return b;
+  }
+  return null;
+}
+
+/// The bank's card payment for till slip [b]: money out of ABSA of the
+/// slip's total, bought (else gone through) within 3 days of the slip,
+/// the closest first -- one that names the supplier ahead of one that
+/// doesn't. Lines in [used] are taken (one bank line pays one slip); null:
+/// none, so it was paid with notes and coins (Petty cash).
+BankLine? tillCardLine(XeroBill b, List<BankLine> lines, Set<BankLine> used) {
+  final word = RegExp(r'[a-z]{3,}').firstMatch(b.supplier.name.toLowerCase())?.group(0) ?? '';
+  int days(BankLine l) => DateTime.parse(l.spentOn ?? l.date).difference(DateTime.parse(b.doc.date)).inDays.abs();
+  final fits = [
+    for (final l in lines)
+      if (!used.contains(l) && (l.amount - b.total).abs() < 0.01 && days(l) <= 3) l
+  ];
+  if (fits.isEmpty) return null;
+  int score(BankLine l) => days(l) * 2 + (word.isNotEmpty && l.description.toLowerCase().contains(word) ? 0 : 1);
+  fits.sort((x, y) => score(x).compareTo(score(y)));
+  return fits.first;
 }

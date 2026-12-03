@@ -255,6 +255,35 @@ XeroDraft xeroBillDraft(XeroBill b, Map<String, String> taxTypes, {String fallba
   );
 }
 
+/// A till slip (paid at the supplier's till: VKB's "kontant
+/// belastingfaktuur") as Xero spend money from [bankAccountId] -- a purchase
+/// already paid, with the slip's own lines, accounts and VAT, its number as
+/// the reference: nothing left to pay, only the bank line to match (ABSA,
+/// paid by card) or nothing at all (Petty cash).
+Map<String, dynamic> xeroTillSlipJson(XeroBill b, Map<String, String> taxTypes, String bankAccountId, {String fallbackAccount = kXeroSuspense}) => {
+      'Type': 'SPEND',
+      'Contact': {'Name': b.supplier.name.trim()},
+      'BankAccount': {'AccountID': bankAccountId},
+      'Date': b.doc.date,
+      'Reference': b.number,
+      'LineAmountTypes': 'Exclusive',
+      'LineItems': [
+        for (final l in b.lines)
+          for (final (description, excl, account, taxName, tax) in xeroBillLineParts(
+              l,
+              (l.description ?? '').trim().isNotEmpty ? l.description!.trim() : docKindLabel(b.doc.kind),
+              (l.account ?? '').isNotEmpty ? l.account! : fallbackAccount))
+            {
+              'Description': description,
+              'Quantity': 1,
+              'UnitAmount': _r(excl),
+              'AccountCode': account,
+              'TaxType': _taxType(taxTypes, taxName),
+              'TaxAmount': ?(tax == null ? null : _r(tax)),
+            },
+      ],
+    };
+
 /// An account sale as a Xero sales invoice (ACCREC) at nett, as in the
 /// sales invoices CSV: a draft, tax exclusive; a credit note if its total is
 /// below nil.

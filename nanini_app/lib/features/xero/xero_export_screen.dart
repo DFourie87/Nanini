@@ -19,6 +19,8 @@ import '../../core/widgets/nanini_app_bar.dart';
 import '../../core/widgets/toast.dart';
 import '../../theme/nanini_theme.dart';
 import '../delivery/delivery_repository.dart';
+import '../petty_cash/cash_slip_models.dart' show BankLine, pettyCashAccount;
+import '../petty_cash/cash_slip_repository.dart';
 import '../sales/sales_customers_models.dart';
 import '../sales/sales_models.dart';
 import '../sales/sales_repository.dart';
@@ -400,7 +402,12 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
         if (!go || !mounted) return;
       }
       if (direct) {
-        await _sendToXero('supplier_docs', 'supplier invoices', bills, (b, t) => xeroBillDraft(b, t), _changes('supplier_docs', split.changed, (b) => '${b.number} (${b.supplier.name})', idOf, (b) => b.total));
+        // Till slips (paid at the till): as purchases already paid; the rest as bills.
+        final till = [for (final b in bills) if (b.doc.cashSale && b.total > 0) b];
+        final asBills = [...bills.where((b) => !till.contains(b)), ...await _sendTillSlips(till)];
+        if (asBills.isNotEmpty) {
+          await _sendToXero('supplier_docs', 'supplier invoices', asBills, (b, t) => xeroBillDraft(b, t), _changes('supplier_docs', split.changed, (b) => '${b.number} (${b.supplier.name})', idOf, (b) => b.total));
+        }
         return;
       }
       if (!await _save('Xero supplier invoices${_who(one?.name)} $_period.csv', xeroBillRows(bills, fallbackAccount: kXeroSuspense)) || !mounted) return;
@@ -529,6 +536,71 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       await _changedSinceSent(changed);
     } on XeroProblem catch (e) {
       if (mounted) await showProblem(context, e.message, title: 'Xero');
+    }
+  }
+
+  /// Till slips (VKB's "kontant belastingfaktuur", paid at the till) to Xero
+  /// as spend money -- already paid, nothing to match by hand: from ABSA when
+  /// the bank shows the card payment (Xero then suggests the bank line to
+  /// match), else from Petty cash (paid with notes and coins). Returns the
+  /// slips that can't go that way (no such bank account in Xero): sent as
+  /// bills instead.
+  Future<List<XeroBill>> _sendTillSlips(List<XeroBill> till) async {
+    if (till.isEmpty) return const [];
+    final api = _api!;
+    try {
+      final banks = await api.bankAccounts();
+      final absa = absaBankAccount(banks);
+      final cash = pettyCashAccount(banks);
+      final lines = await CashSlipRepository().fetchBankLines();
+      final used = <BankLine>{};
+      final plan = <(XeroBill, ({String id, String name, String code}))>[];
+      final asBills = <XeroBill>[];
+      for (final b in till) {
+        final card = absa == null ? null : tillCardLine(b, lines, used);
+        if (card != null) used.add(card);
+        final account = card != null ? absa : cash;
+        if (account == null) {
+          asBills.add(b);
+        } else {
+          plan.add((b, account));
+        }
+      }
+      if (plan.isEmpty) return asBills;
+      final taxTypes = await api.taxTypes();
+      final results = await api.sendBankTransactions([for (final (b, a) in plan) xeroTillSlipJson(b, taxTypes, a.id, fallbackAccount: kXeroSuspense)]);
+      final totals = <String, double>{};
+      final refused = <String>[];
+      var fromAbsa = 0, fromCash = 0;
+      for (var i = 0; i < plan.length; i++) {
+        final (b, a) = plan[i];
+        final r = results[i];
+        if (r.id == null) {
+          refused.add('${b.number} (${b.supplier.name}): ${r.error}');
+          continue;
+        }
+        totals[b.doc.id] = b.total;
+        a.id == absa?.id ? fromAbsa++ : fromCash++;
+      }
+      final marked = totals.isEmpty || await _markSent('supplier_docs', totals);
+      final sentTotal = totals.values.fold<double>(0, (t, v) => t + v);
+      if (!mounted) return asBills;
+      await showProblem(
+        context,
+        [
+          if (totals.isNotEmpty) 'Sent ${totals.length} till slip(s) to Xero as purchases already paid, ${fmtRCents(sentTotal)}:',
+          if (fromAbsa > 0) '- $fromAbsa paid by card from ${absa!.name}: in Reconcile, Xero suggests each against its bank line -- press OK.',
+          if (fromCash > 0) '- $fromCash paid with cash, from ${cash!.name}: nothing to match.',
+          if (refused.isNotEmpty) '\nXero refused ${refused.length} (not marked sent -- fix and send again):\n${refused.take(15).map((r) => '- $r').join('\n')}',
+          if (!marked) '\nNOT marked as sent in the hub (run docs/sql/xero_sent.sql).',
+          if (asBills.isNotEmpty) '\n${asBills.length} sent as bills instead: Xero has no ${absa == null ? 'ABSA' : 'Petty cash'} bank account.',
+        ].join('\n'),
+        title: refused.isEmpty ? 'Till slips sent to Xero' : 'Till slips sent to Xero, with problems',
+      );
+      return asBills;
+    } on XeroProblem catch (e) {
+      if (mounted) await showProblem(context, e.message, title: 'Xero');
+      return const [];
     }
   }
 

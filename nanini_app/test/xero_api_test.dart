@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:nanini_app/features/petty_cash/cash_slip_models.dart';
 import 'package:nanini_app/features/sales/sales_customers_models.dart';
 import 'package:nanini_app/features/sales/sales_models.dart';
 import 'package:nanini_app/features/suppliers/suppliers_models.dart';
@@ -40,6 +41,34 @@ List<XeroBill> bills() {
 }
 
 void main() {
+  test('a till slip goes to Xero as spend money already paid: from ABSA when the bank shows the card payment, its own lines and VAT', () {
+    // Made-up figures.
+    final vkb = Supplier(id: 'v', name: 'VKB', category: '3760 - Repairs');
+    final slip = SupplierDoc(id: 't1', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-11-10', amount: 115, reference: 'K123', vatAmount: 15, cashSale: true);
+    final b = xeroBills(purchasesFor([SupplierAccount(vkb, [slip], const [])], const [], const [], '2026-11-01', '2026-11-30')).single;
+    expect(b.total, 115);
+    final lines = [
+      BankLine(date: '2026-11-12', spentOn: '2026-11-10', description: 'POS PURCHASE VKB LOUIS TRICHARDT', amount: 115),
+      BankLine(date: '2026-11-10', description: 'SHELL', amount: 115),
+      BankLine(date: '2026-11-25', description: 'VKB', amount: 115), // too late
+    ];
+    final used = <BankLine>{};
+    // The one bought that day and naming VKB, ahead of another the same day.
+    expect(tillCardLine(b, lines, used)?.description, 'POS PURCHASE VKB LOUIS TRICHARDT');
+    used.add(lines[0]);
+    expect(tillCardLine(b, lines, used)?.description, 'SHELL');
+    used.add(lines[1]);
+    expect(tillCardLine(b, lines, used), isNull); // paid with cash: Petty cash
+    final banks = [(id: 'c', name: 'Cash', code: '8430'), (id: 'a', name: 'ABSA Current Account', code: '8400')];
+    expect(absaBankAccount(banks)?.id, 'a');
+    final j = xeroTillSlipJson(b, taxTypes, 'a');
+    expect((j['Type'], j['Date'], j['Reference'], j['LineAmountTypes']), ('SPEND', '2026-11-10', 'K123', 'Exclusive'));
+    expect(j['Contact'], {'Name': 'VKB'});
+    expect(j['BankAccount'], {'AccountID': 'a'});
+    final line = (j['LineItems'] as List).single as Map;
+    expect((line['UnitAmount'], line['TaxType'], line['TaxAmount']), (100.0, 'INPUT', 15.0));
+  });
+
   test('PKCE: the challenge is the base64url SHA-256 of the verifier, no padding', () {
     // As Python's hashlib + urlsafe_b64encode work it out.
     expect(xeroCodeChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r7wW1gFWFOEjXk'), 'bwWFMyPfdG9qreDhH2lmftFx_dFeLDalzcT1gb_j68g');
