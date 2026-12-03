@@ -213,14 +213,31 @@ RSA_NOT_TRACKED_CODES = set()
 RSA_POTATO_SIZE_MAP = {"L": "Large", "Z": "Large/Medium", "M": "Medium", "R": "Small/Medium", "S": "Small", "U": "Baby", "B": "Baby"}
 
 
-def _classify_rsa_product(code, size_code):
-    """Returns (category, subcategory, size_label) or raises ParseError."""
+def potato_bag_kg(pack):
+    """The bag weight in a potato's pack code: "7P70" / "PC070" -> 7, "PC100" /
+    "PP100" -> 10 (tenths of a kg at the end); Green Network's "7" / "10" as
+    it is. None when not known."""
+    m = re.search(r"(\d+)$", pack or "")
+    if not m:
+        return None
+    return {70: 7, 100: 10, 7: 7, 10: 10}.get(int(m.group(1)))
+
+
+def potato_size(size, kg):
+    """Medium comes in 7kg and 10kg bags: "Medium 7kg" / "Medium 10kg" (plain
+    "Medium" when the bag isn't known). The other sizes have one bag each."""
+    return f"Medium {kg}kg" if size == "Medium" and kg in (7, 10) else size
+
+
+def _classify_rsa_product(code, size_code, pack=None):
+    """Returns (category, subcategory, size_label) or raises ParseError.
+    [pack]: the pack code after the size ("7P70", "PC100") -- a potato's bag."""
     # POWK (Tshwane) / POWW (Grow Boland, Cape Town): washed potatoes.
     if code in ("POWK", "POWW"):
         m = re.fullmatch(r"(\d)([A-Z]+)", size_code)
         if not m or m.group(2) not in RSA_POTATO_SIZE_MAP:
             raise ParseError(f"Unknown RSA potato size code {size_code!r} — add it to RSA_POTATO_SIZE_MAP.")
-        return "potatoes", RSA_POTATO_SIZE_MAP[m.group(2)], f"Class {m.group(1)}"
+        return "potatoes", potato_size(RSA_POTATO_SIZE_MAP[m.group(2)], potato_bag_kg(pack)), f"Class {m.group(1)}"
     if code in RSA_NOT_TRACKED_CODES:
         raise NotTracked(f"Product {code} is no longer grown and isn't tracked in the app -- skipped.")
     if code == "MEWM":  # watermelons
@@ -313,14 +330,14 @@ def parse_rsa(text, agent="RSA Markagente Pretoria"):
 
     detail = {}  # (category, subcategory, class, size_label) -> {"sold": boxes, "value": rand}
     for block in text.split("---"):
-        prod_m = re.search(r"PRODUCT\s*:\s*(\S+)\s+(\S+)\s+\S+\s+.+?SMAN", block)
+        prod_m = re.search(r"PRODUCT\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+.+?SMAN", block)
         sold_m = re.search(r"SOLD\s*:\s*(\d+)", block)
         value_m = re.search(r"VALUE\s*:\s*([\d.]+)", block)
         if not prod_m or not value_m:
             continue
         code = prod_m.group(1).upper()
         size_code = prod_m.group(2).upper()
-        category, subcategory, size_label = _classify_rsa_product(code, size_code)
+        category, subcategory, size_label = _classify_rsa_product(code, size_code, prod_m.group(3).upper())
         value = float(value_m.group(1))
         sold = int(sold_m.group(1)) if sold_m else 0
 
@@ -342,11 +359,11 @@ def parse_rsa(text, agent="RSA Markagente Pretoria"):
         # days and prices, its total "55.70 1430 79650.00" (average, quantity,
         # value) just before "QUANTITY OUTSTANDING".
         for block in re.split(r"MARKET GRN\s*:", text)[1:]:
-            prod_m = re.search(r"PRODUCT\s*:\s*(\S+)\s+(\S+)\s+\S+\s+.+?SMAN", block)
+            prod_m = re.search(r"PRODUCT\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+.+?SMAN", block)
             total_m = re.search(r"^\s*[\d.]+\s+(\d+)\s+([\d.]+)\s*\n\s*QUANTITY OUTSTANDING", block, re.MULTILINE)
             if not prod_m or not total_m:
                 continue
-            category, subcategory, size_label = _classify_rsa_product(prod_m.group(1).upper(), prod_m.group(2).upper())
+            category, subcategory, size_label = _classify_rsa_product(prod_m.group(1).upper(), prod_m.group(2).upper(), prod_m.group(3).upper())
             klass = (size_label if size_label in ("5kg", "4kg") else None) if category == "peppers" else \
                 size_label if category == "potatoes" else None
             entry = detail.setdefault((category, subcategory, klass, size_label), {"sold": 0, "value": 0.0})
@@ -429,7 +446,8 @@ def _classify_wenfam_product(prefix, descriptor):
         # "LOWEST CLASS": bags regraded down below Class 2 (Dapper).
         klass = f"Class {m.group(1)}" if m.group(1) else "Lowest class"
         size_code = m.group(3)
-        return "potatoes", POTATO_SIZE_MAP[size_code], klass, size_code
+        pack = re.search(r"\bP[A-Z](\d{2,3})\b", descriptor)  # PC100: 10kg bags, PC070: 7kg
+        return "potatoes", potato_size(POTATO_SIZE_MAP[size_code], potato_bag_kg(pack.group(1) if pack else None)), klass, size_code
     if prefix == "BNUT":
         m = re.search(r"PC(\d{3})", descriptor)
         if not m or m.group(1) not in BUTTERNUT_PACK_MAP:
@@ -933,7 +951,7 @@ def parse_green_network_page(text):
         pot = GREEN_NETWORK_POTATO_RE.match(code)
         if not pot:
             raise ParseError(f"Green Network {doc_m.group(1)}: unknown product {code} ({descr}) -- add it to the Green Network layout.")
-        size = GREEN_NETWORK_SIZE_MAP[pot.group(2)]
+        size = potato_size(GREEN_NETWORK_SIZE_MAP[pot.group(2)], potato_bag_kg(pot.group(3)))
         key = ("potatoes", size, f"Class {pot.group(1)}", size)
         entry = detail.setdefault(key, {"sold": 0, "value": 0.0})
         entry["sold"] += qty
@@ -1194,7 +1212,7 @@ def add_missing_counts(report):
     report_id = rows[0]["id"]
     resp = requests.get(
         f"{SUPABASE_URL}/rest/v1/sales_line_items",
-        params={"report_id": f"eq.{report_id}", "select": "id,qty,class,description,gross_amount"},
+        params={"report_id": f"eq.{report_id}", "select": "id,qty,class,subcategory,description,gross_amount"},
         headers=headers,
         timeout=30,
     )
@@ -1211,7 +1229,10 @@ def add_missing_counts(report):
     # A Peppadew load saved with its rejected fruit as one total: now each reason.
     reasons_missing = (any(li["class"] == "Rejected" and re.match(r"\d", li["description"] or "") for li in saved)
                        and any(li["class"] == "Rejected" and not re.match(r"\d", li["description"]) for li in report["line_items"]))
-    if not saved or (counted and not reasons_missing and not miscounted):
+    # Potatoes saved as plain "Medium": now "Medium 7kg" / "Medium 10kg" (the bag).
+    medium_unsplit = (any(li.get("subcategory") == "Medium" for li in saved)
+                      and any((li.get("subcategory") or "").startswith("Medium ") for li in report["line_items"]))
+    if not saved or (counted and not reasons_missing and not miscounted and not medium_unsplit):
         return 0
     saved_gross = sum(float(li["gross_amount"] or 0) for li in saved)
     parsed_gross = sum(li["gross_amount"] for li in report["line_items"])
@@ -1540,7 +1561,7 @@ def process_pdf(pdf_path, args, totals, header):
                 print(f"\n  Report number {report['report_number']} is already in the database — not importing again.")
                 filled = add_missing_counts(report)
                 if filled:
-                    print(f"  Box counts / rejected reasons added or counts corrected: its line items replaced by these {filled} (same rand total).")
+                    print(f"  Box counts / rejected reasons / Medium bags (7kg, 10kg) added or corrected: its line items replaced by these {filled} (same rand total).")
                     totals["counted"] += 1
                 added = add_missing_deductions(report)
                 if added:

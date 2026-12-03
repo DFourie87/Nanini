@@ -13,7 +13,8 @@ class SalesCategory {
 }
 
 const kSalesCategories = <SalesCategory>[
-  SalesCategory('potatoes', 'Potatoes', ['Baby', 'Small', 'Small/Medium', 'Medium', 'Large/Medium', 'Large'],
+  // Medium comes in 7kg and 10kg bags, kept apart; plain "Medium": the bag not known (older sales).
+  SalesCategory('potatoes', 'Potatoes', ['Baby', 'Small', 'Small/Medium', 'Medium 7kg', 'Medium 10kg', 'Medium', 'Large/Medium', 'Large'],
       classLabel: 'Class', classOptions: kPotatoClasses),
   SalesCategory('peppers', 'Peppers', ['Red', 'Yellow', 'Green'], classLabel: 'Weight', classOptions: kPepperWeights),
   SalesCategory('tobacco', 'Tobacco', ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'S1', 'S2', 'S3', 'S4']),

@@ -86,6 +86,18 @@ PotatoFields _fields({List<UnsentPallets> unsent = const []}) => PotatoFields(
     );
 
 void main() {
+  testWidgets('Summary, potatoes: Medium in 7kg and in 10kg bags are rows of their own', (tester) async {
+    tester.view.physicalSize = const Size(1200, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = SalesData(_SplitRepo(), delivery: _Delivery());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SalesSummaryScreen(data: data, category: kSalesCategories.first))));
+    await tester.pumpAndSettle();
+    expect(find.text('Medium 7kg C1'), findsWidgets);
+    expect(find.text('Medium 10kg C1'), findsWidgets);
+    expect(find.text('Medium C1'), findsNothing);
+  });
+
   test('10kg Medium (green bag): like the 7kg Medium, only 110 bags of 10kg a pallet', () {
     final n = _note(3500, 'Field 3', {'med7': 2, 'med10': 1}, mixed: [
       {'med10': 20, 'med7': 10}
@@ -189,4 +201,13 @@ void main() {
     expect(find.text('Packed, not sent · 400 bags'), findsOneWidget);
     expect(find.text('R9.00'), findsWidgets);
   });
+}
+
+class _SplitRepo extends _Repo {
+  @override
+  Future<List<SalesLineItem>> fetchLineItemsForReports(List<String> reportIds) async => [
+        SalesLineItem(reportId: 'r1', category: 'potatoes', subcategory: 'Medium 7kg', klass: 'Class 1', grossAmount: 600, qty: 60),
+        SalesLineItem(reportId: 'r1', category: 'potatoes', subcategory: 'Medium 10kg', klass: 'Class 1', grossAmount: 400, qty: 40),
+        SalesLineItem(reportId: 'r2', category: 'potatoes', subcategory: 'Large', klass: 'Class 1', grossAmount: 500, qty: 50),
+      ];
 }

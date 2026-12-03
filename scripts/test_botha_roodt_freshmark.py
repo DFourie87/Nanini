@@ -84,7 +84,7 @@ class BothaRoodtFreshmarkTest(unittest.TestCase):
         self.assertEqual(lines, {
             ("Large", "Class 1"): (1320, 88000.0),
             ("Large/Medium", "Class 1"): (990, 64350.0),
-            ("Medium", "Class 1"): (560, 25200.0),
+            ("Medium 7kg", "Class 1"): (560, 25200.0),  # POWK 1M 7P70: 7kg bags
             ("Small", "Class 1"): (550, 24750.0),
             ("Small/Medium", "Class 1"): (280, 11200.0),
         })

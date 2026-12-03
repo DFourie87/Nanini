@@ -98,6 +98,20 @@ class DeductionLinesTest(unittest.TestCase):
                                    ("Studiegroep 40 975,20kg x 7c", 2868.26, 0.0)])
         self.assertEqual([round(li["qty"], 2) for li in r["line_items"]], [238.8, 60.0, 1141.4])
 
+    def test_potato_bags_medium_7kg_and_10kg(self):
+        import import_sales_report as r
+        self.assertEqual([r.potato_bag_kg(p) for p in ("7P70", "PC070", "PC100", "PP100", "10", "7", "BX050", None)],
+                         [7, 7, 10, 10, 10, 7, None, None])
+        self.assertEqual(r.potato_size("Medium", 7), "Medium 7kg")
+        self.assertEqual(r.potato_size("Medium", 10), "Medium 10kg")
+        self.assertEqual(r.potato_size("Medium", None), "Medium")
+        self.assertEqual(r.potato_size("Large", 10), "Large")
+        # Wenpro-family: PC070 in the description; Green Network: the code's end; RSA: the pack after the size.
+        self.assertEqual(r._classify_wenfam_product("POTS", "POTS 24 PC070 CL 1 M")[1], "Medium 7kg")
+        self.assertEqual(r._classify_wenfam_product("POTS", "POTS 24 PC100 CL 1 M")[1], "Medium 10kg")
+        self.assertEqual(r._classify_rsa_product("POWK", "1M", "PC100")[1], "Medium 10kg")
+        self.assertEqual(r._classify_rsa_product("POWK", "1L", "PC100")[1], "Large")
+
     def test_lines_that_dont_add_up_are_left_out(self):
         r = detect_and_parse([CLDV.replace("Bank Charges 20.00 3.00", "Bank Charges 25.00 3.00")])[0]
         self.assertEqual(r["deductions"], [])
