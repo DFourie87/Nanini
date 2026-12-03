@@ -80,6 +80,8 @@ void main() {
         out('f', '2026-11-10', 500, 'Novon'),
         // New: paid in Xero, not in the hub.
         out('g', '2026-11-12', 845.57, 'Novon'),
+        // Spend money at the supplier (a purchase paid there and then): never on its account.
+        out('j', '2026-09-26', 979.20, 'Novon', 'Spend money'),
         // Not a hub supplier.
         out('h', '2026-11-12', 2000, 'Wages'),
         out('i', '2026-11-13', 1000, 'Wages'),

@@ -69,7 +69,9 @@ class XeroPaymentToAdd {
 
 int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b)).inDays.abs();
 
-/// Which of Xero's payments to suppliers ([out]) the hub doesn't have yet.
+/// Which of Xero's payments to suppliers ([out]) the hub doesn't have yet:
+/// bill payments, prepayments and overpayments -- spend money only helps
+/// recognise a bank payment the hub has.
 /// One the hub has already: taken in from Xero before (its Xero id in the
 /// notes), or the same payment from the bank -- the same supplier, within 3
 /// days, the same amount; a bank payment Xero split over several bills
@@ -126,9 +128,12 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       if (same != null) {
         used.add(same.id);
         alreadyIn++;
-      } else {
+      } else if (m.what != 'Spend money') {
         add.add(XeroPaymentToAdd(supplier, m));
       }
+      // Plain spend money that isn't part of a bank payment the hub has: a
+      // purchase paid there and then -- never on the supplier's account
+      // (not in Xero either), so not a payment of it.
     }
   }
   return (add: add, alreadyIn: alreadyIn, notSuppliers: notSuppliers);
