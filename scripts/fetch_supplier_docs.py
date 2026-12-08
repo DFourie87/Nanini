@@ -374,6 +374,25 @@ NAME_CREDIT = re.compile(r"(^|[_\W])(cn|credit\s*note|kredietnota)([_\W\d]|$)", 
 # Sage One's statement ("Customer Transactions Report", SRT Fuel): no word
 # "statement" on it, only the balance at the start and end of the period.
 SAGE_REPORT = re.compile(r"customer\s+transactions\s+report|(opening|closing)\s+balance\s+as\s+at", re.I)
+# A tax invoice on a Sage "Customer Transactions Report" (SRT's statement):
+# "03/12/2026 INV0005130 Tax Invoice MOGOL SLIP 972050 R 6,852.77 R 6,852.77"
+# -- its date, number and amount (the debit, before the running balance).
+STATEMENT_INVOICE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})\s+(\S+)\s+Tax\s+Invoice\b.*?R\s?(-?[\d,]+\.\d{2})", re.I | re.M)
+
+
+def statement_invoices(text):
+    """The tax invoices listed on a statement (Sage's Customer Transactions
+    Report): [{doc_date, reference, amount}]."""
+    if not SAGE_REPORT.search(text):
+        return []
+    out = []
+    for m in STATEMENT_INVOICE.finditer(text):
+        try:
+            day = dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+        except ValueError:
+            continue
+        out.append({"doc_date": day, "reference": m.group(4), "amount": parse_money(m.group(5))})
+    return out
 
 
 def guess_kind(text, subject="", filename=""):
@@ -1744,6 +1763,14 @@ class App:
                                 headers={**self.headers, "Prefer": "return=minimal"}, timeout=30)
         r.raise_for_status()
 
+    def has_invoice(self, supplier, reference):
+        """An invoice of this number on the supplier's account in the app (any status)."""
+        r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params={
+            "select": "id", "supplier_id": f"eq.{supplier['id']}", "kind": "eq.invoice", "reference": f"eq.{reference}"},
+            headers=self.headers, timeout=30)
+        r.raise_for_status()
+        return bool(r.json())
+
     def same_doc(self, supplier, guess):
         """This supplier's document with the same kind, date, amount (and
         number) already in the app -- the same PDF sent in two emails, or one
@@ -1794,7 +1821,10 @@ class App:
             "reference": guess["reference"],
             "file_path": path,
             "file_name": filename,
-            "status": "to_check",
+            # A statement only checks the account: in by itself, nothing to approve
+            # (a bill -- Eskom's, the municipality's: invoice and statement in one -- is checked).
+            "status": "confirmed" if guess["kind"] == "statement" and guess.get("purchases_amount") is None
+                      and guess["amount"] is not None else "to_check",
             "email_from": sender,
             "email_subject": (subject or "")[:300],
             "email_date": sent.isoformat(),
@@ -2007,6 +2037,25 @@ def open_items_in(text):
     return rows, total
 
 
+def bring_in_statement_invoices(app, supplier, text, name, key, sender, subject, sent, log=print):
+    """The invoices on [supplier]'s statement that the app doesn't have:
+    brought in from it, to check (no PDF yet -- the invoice's own PDF is put
+    on it when it comes). Returns how many."""
+    if not hasattr(app, "has_invoice"):
+        return 0
+    added = 0
+    for inv in statement_invoices(text):
+        if inv["amount"] is None or app.has_invoice(supplier, inv["reference"]):
+            continue
+        g = {"kind": "invoice", "doc_date": inv["doc_date"], "amount": inv["amount"], "reference": inv["reference"], "due_date": None}
+        app.add(supplier, None, f"{inv['reference']} (from the statement)", g, sender, subject, sent, f"{key}:{inv['reference']}",
+                note=f"From {supplier['name']}'s statement ({name}): its invoice wasn't emailed -- check the amount and VAT.")
+        log(f"  {supplier['name']}: invoice {inv['reference']} {inv['doc_date']} R{inv['amount']:,.2f} brought in from the statement "
+            f"(to check: it wasn't emailed).")
+        added += 1
+    return added
+
+
 def process_message(raw, msg_id, suppliers, app, log=print):
     """Adds the PDFs of one email from a supplier. Returns how many were added."""
     msg = email.message_from_bytes(raw, policy=email.policy.default)
@@ -2092,6 +2141,12 @@ def process_message(raw, msg_id, suppliers, app, log=print):
                 log(f"  {name}: the delivery note in the email added to its PDF in the app.")
             elif getattr(app, "dry_run", False) and hasattr(app, "why_added"):
                 log(f"  {name} from {sender}: {app.why_added(key)}.")
+            # A statement already in: still the invoices on it the app doesn't have.
+            if statement_invoices(text_of(i)):
+                t = text_of(i)
+                sup = supplier_on_document(t, candidates) if from_us else pick_supplier(candidates, t, subject, name)[0]
+                if sup:
+                    added += bring_in_statement_invoices(app, sup, t, name, key, sender, subject, sent, log)
             continue
         text = text_of(i)
         if from_us:
@@ -2140,6 +2195,8 @@ def process_message(raw, msg_id, suppliers, app, log=print):
             # A disconnection notice isn't a document of the account: only said here.
             log(f"  !! {supplier['name']}: {guess['notice']} ({name}, {guess['doc_date']}) -- not added to the app; check it's paid.")
             continue
+        if guess["kind"] == "statement":
+            added += bring_in_statement_invoices(app, supplier, text, name, key, sender, subject, sent, log)
         twin = app.same_doc(supplier, guess)
         if twin and not twin.get("file_path") and pdf:
             app.attach_pdf(twin, supplier, pdf, name, sender, sent, key)

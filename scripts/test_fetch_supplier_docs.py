@@ -1302,5 +1302,40 @@ class AttachmentBytes(unittest.TestCase):
         self.assertEqual([p.get_filename() for p in f.attachment_parts(msg) if not f.is_photo(p)], ["Invoice - INV1.pdf"])
 
 
+class StatementInvoices(unittest.TestCase):
+    # A Sage "Customer Transactions Report" (made-up amounts).
+    TEXT = """Customer Transactions Report
+Scenic Route Trading 906 CC
+Customer: NANINI 121 CC BOERDERY - NANINI 121 CC BOERDERY
+Date Reference Transaction Type Description Debit Credit Balance
+Opening Balance as at: 01/12/2026 R 0.00
+03/12/2026 INV0005130 Tax Invoice MOGOL SLIP 972050 R 1,234.56 R 1,234.56
+05/12/2026 RCP0000001 Customer Receipt ABSA R 1,234.56 R 0.00
+06/12/2026 INV0005140 Tax Invoice DIESEL R 500.00 R 500.00
+Closing Balance as at: 31/12/2026 R 500.00
+"""
+
+    def test_the_invoices_on_a_statement(self):
+        self.assertEqual(f.statement_invoices(self.TEXT), [
+            {"doc_date": "2026-12-03", "reference": "INV0005130", "amount": 1234.56},
+            {"doc_date": "2026-12-06", "reference": "INV0005140", "amount": 500.0},
+        ])
+        self.assertEqual(f.statement_invoices("Tax Invoice INV1 R 5.00"), [])  # not a statement
+
+    def test_the_ones_the_app_doesnt_have_are_brought_in_to_check(self):
+        class App:
+            added = []
+            def has_invoice(self, supplier, ref):
+                return ref == "INV0005140"
+            def add(self, supplier, pdf, filename, guess, sender, subject, sent, key, note=None):
+                self.added.append((guess["reference"], guess["kind"], guess["amount"], pdf, key))
+        app, said = App(), []
+        n = f.bring_in_statement_invoices(app, {"name": "SRT Fuel"}, self.TEXT, "statement.pdf", "gmail:1:statement.pdf",
+                                          "x@y", "Statement", None, log=said.append)
+        self.assertEqual(n, 1)
+        self.assertEqual(app.added, [("INV0005130", "invoice", 1234.56, None, "gmail:1:statement.pdf:INV0005130")])
+        self.assertIn("INV0005130 2026-12-03 R1,234.56 brought in from the statement", said[0])
+
+
 if __name__ == "__main__":
     unittest.main()
