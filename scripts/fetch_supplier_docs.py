@@ -1671,6 +1671,16 @@ class App:
         r.raise_for_status()
         return bool(r.json())
 
+    def why_added(self, key):
+        """Why [key] isn't added again: in the app (and its status), or removed there."""
+        r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params={"select": "status,kind,reference,doc_date", "email_key": f"eq.{key}"},
+                              headers=self.headers, timeout=30)
+        if r.ok and r.json():
+            d = r.json()[0]
+            where = "under To check" if d.get("status") == "to_check" else "confirmed"
+            return f"already in the app, {where} ({d.get('kind')} {d.get('reference') or ''} {d.get('doc_date') or ''})".replace("  ", " ")
+        return "removed in the app earlier -- remembered, so never brought back"
+
     def add_pages(self, key, pdf, mark):
         """The document from [key] already in the app: its PDF replaced by
         [pdf] (the invoice with its delivery note), once (marked in its notes)."""
@@ -2029,8 +2039,12 @@ def process_message(raw, msg_id, suppliers, app, log=print):
         filename = (part.get_filename() or "").lower()
         octet = part.get_content_type() == "application/octet-stream" and (not filename or "." not in filename)
         if part.get_content_type() != "application/pdf" and not octet and not filename.endswith(".pdf"):
+            if getattr(app, "dry_run", False):
+                log(f"  Passed by {name} from {sender}: {part.get_content_type()}, not a PDF.")
             continue
         if IGNORE_NAMES.search(name):
+            if getattr(app, "dry_run", False):
+                log(f"  Passed by {name} from {sender}: its name says a leaflet or the like, not an invoice or statement.")
             continue  # a leaflet, not an invoice or statement
         if by_file and not any(f in name.lower() for c in candidates for f in c.get("files", [])):
             continue  # matched by another PDF's name: only those PDFs
@@ -2076,6 +2090,8 @@ def process_message(raw, msg_id, suppliers, app, log=print):
         if app.already_added(key):
             if with_notes and app.add_pages(key, with_notes, DN_ADDED):
                 log(f"  {name}: the delivery note in the email added to its PDF in the app.")
+            elif getattr(app, "dry_run", False) and hasattr(app, "why_added"):
+                log(f"  {name} from {sender}: {app.why_added(key)}.")
             continue
         text = text_of(i)
         if from_us:
