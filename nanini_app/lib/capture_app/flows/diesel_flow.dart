@@ -206,11 +206,15 @@ class _DieselFlowState extends State<DieselFlow> {
             ],
           ),
           hint: 'Look at the meter on the ${km ? 'dashboard' : 'machine'}',
-          onNext: () => reading.isEmpty
-              ? _need('Type the reading, or tap NO METER')
-              : unchanged
-                  ? _need('Type the new reading, or tap NO METER')
-                  : next(),
+          onNext: () async {
+            if (reading.isEmpty) return _need('Type the reading, or tap NO METER');
+            if (unchanged) return _need('Type the new reading, or tap NO METER');
+            // A digit missed (22329 typed for 223291) or one too many: lower than
+            // the last reading, or far above it -- check it before going on.
+            final doubt = meterDoubt(padValue(reading), lastReading == null ? null : padValue(lastReading!), km: km);
+            if (doubt != null && await _checkReading(doubt) != true) return;
+            if (mounted) next();
+          },
         );
       case _S.activity:
         return page(
@@ -318,6 +322,19 @@ class _DieselFlowState extends State<DieselFlow> {
     }
   }
 
+  /// "Is the reading right?" -- true: it is, go on; otherwise fix it.
+  Future<bool?> _checkReading(String doubt) => showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Check the reading', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+          content: Text('$doubt\n\nLook at the meter again: is ${reading.replaceAll('.', ',')} right?', style: const TextStyle(fontSize: 19)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('FIX IT', style: TextStyle(fontSize: 18))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('YES, IT IS RIGHT', style: TextStyle(fontSize: 18))),
+          ],
+        ),
+      );
+
   /// The latest reading for [v]: from the hub, or one this phone wrote down
   /// since (not yet approved or synced).
   static String? _lastReading(CaptureStore store, RefItem v) {
@@ -370,4 +387,16 @@ class _DieselFlowState extends State<DieselFlow> {
       ),
     );
   }
+}
+
+/// Why a new meter reading [now] looks wrong against the [last] one, or null:
+/// lower than it (a digit missed: 22329 after 220411), or far above it (a
+/// digit too many) -- more than 10 000 km or 1 000 hours on.
+String? meterDoubt(double? now, double? last, {required bool km}) {
+  if (now == null || last == null || last <= 0) return null;
+  String n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+  final unit = km ? 'km' : 'hours';
+  if (now < last) return 'It is lower than the last reading (${n(last)} $unit).';
+  if (now - last > (km ? 10000 : 1000)) return 'It is ${n(now - last)} $unit more than the last reading (${n(last)} $unit).';
+  return null;
 }

@@ -192,10 +192,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('245000 km'), findsOneWidget);
     await _tap(tester, 'NEXT');
+    // Far above the test truck's last 88000: asked to check, and it's right.
+    await _tap(tester, 'YES, IT IS RIGHT');
     await _type(tester, '60');
     await _tap(tester, 'NEXT');
     await _tap(tester, 'SAVE');
     expect(store.queue.single.payload['reading'], '245000');
+  });
+
+  testWidgets('Diesel: a reading lower than the last one (a digit missed) is checked first', (tester) async {
+    expect(meterDoubt(22329, 220411, km: true), 'It is lower than the last reading (220411 km).');
+    expect(meterDoubt(223291, 220411, km: true), isNull);
+    expect(meterDoubt(2232910, 220411, km: true), contains('more than the last reading'));
+    expect(meterDoubt(3474, 3470, km: false), isNull);
+    final store = await _pump(tester, const DieselFlow());
+    await _tap(tester, 'DIESEL - OUT');
+    await _tap(tester, 'Main tank');
+    await _tap(tester, 'FAW truck');
+    await _tap(tester, 'Anna Mokoena');
+    await _tap(tester, 'Land work');
+    await _type(tester, '8825'); // a 0 missed
+    await _tap(tester, 'NEXT');
+    expect(find.text('Check the reading'), findsOneWidget);
+    await _tap(tester, 'FIX IT');
+    expect(find.text('Kilometre reading (km)?'), findsOneWidget);
+    await _type(tester, '0');
+    await _tap(tester, 'NEXT');
+    expect(find.text('Check the reading'), findsNothing);
+    expect(find.text('How many litres?'), findsOneWidget);
+    await _type(tester, '60');
+    await _tap(tester, 'NEXT');
+    await _tap(tester, 'SAVE');
+    expect(store.queue.single.payload['reading'], '88250');
   });
 
   testWidgets('Diesel: NO METER goes on without a reading', (tester) async {
