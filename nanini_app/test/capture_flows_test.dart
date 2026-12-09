@@ -161,6 +161,43 @@ void main() {
     expect(store.queue.single.payload['reading'], '88250');
   });
 
+  testWidgets('Number pad: quick taps of the same key all count (245000 stays 245000)', (tester) async {
+    var typed = '';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, set) => NumberPad(value: typed, unit: 'km', onChanged: (v) => set(() => typed = v)),
+        ),
+      ),
+    ));
+    // Each key tapped without the screen updating in between.
+    for (final k in '245000'.split('')) {
+      await tester.tap(find.text(k).last);
+    }
+    await tester.pump();
+    expect(typed, '245000');
+    expect(find.text('245000 km'), findsOneWidget);
+  });
+
+  testWidgets('Diesel: a 6-digit km reading is kept whole', (tester) async {
+    final store = await _pump(tester, const DieselFlow());
+    await _tap(tester, 'DIESEL - OUT');
+    await _tap(tester, 'Main tank');
+    await _tap(tester, 'FAW truck');
+    await _tap(tester, 'Anna Mokoena');
+    await _tap(tester, 'Land work');
+    for (final k in '245000'.split('')) {
+      await tester.tap(find.text(k).last);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('245000 km'), findsOneWidget);
+    await _tap(tester, 'NEXT');
+    await _type(tester, '60');
+    await _tap(tester, 'NEXT');
+    await _tap(tester, 'SAVE');
+    expect(store.queue.single.payload['reading'], '245000');
+  });
+
   testWidgets('Diesel: NO METER goes on without a reading', (tester) async {
     final store = await _pump(tester, const DieselFlow());
     await _tap(tester, 'DIESEL - OUT');

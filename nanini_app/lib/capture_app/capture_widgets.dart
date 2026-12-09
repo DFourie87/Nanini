@@ -238,7 +238,7 @@ class BigChoice extends StatelessWidget {
 
 /// Big number keypad. [value] is the typed text (digits and at most one
 /// decimal point); shows it large above the keys.
-class NumberPad extends StatelessWidget {
+class NumberPad extends StatefulWidget {
   const NumberPad({
     super.key,
     required this.value,
@@ -259,7 +259,6 @@ class NumberPad extends StatelessWidget {
   /// Shows a "TAKE OFF (−)" switch: a negative number takes off (e.g. hours
   /// typed twice by mistake).
   final bool allowNegative;
-  bool get _negative => value.startsWith('-');
 
   /// The value shown is only a starting point (e.g. the last meter
   /// reading): the first number key starts a new value instead of adding on.
@@ -272,6 +271,38 @@ class NumberPad extends StatelessWidget {
   /// Shown in front of the number (e.g. "R" for rand).
   final String? prefix;
   final bool decimal;
+
+  @override
+  State<NumberPad> createState() => _NumberPadState();
+}
+
+class _NumberPadState extends State<NumberPad> {
+  /// The number as typed so far -- also between two quick taps, before the
+  /// screen shows the first (typing 245000 fast: no 0 lost).
+  late String value = widget.value;
+
+  /// The first key starts a new number (once).
+  late bool replace = widget.replace;
+
+  @override
+  void didUpdateWidget(NumberPad old) {
+    super.didUpdateWidget(old);
+    value = widget.value;
+    if (widget.replace != old.replace) replace = widget.replace;
+  }
+
+  void onChanged(String v) {
+    value = v;
+    replace = false;
+    widget.onChanged(v);
+  }
+
+  bool get hm => widget.hm;
+  bool get allowNegative => widget.allowNegative;
+  bool get decimal => widget.decimal;
+  String? get unit => widget.unit;
+  String? get prefix => widget.prefix;
+  bool get _negative => value.startsWith('-');
 
   void _tap(String k) {
     if (k == '⌫') {
