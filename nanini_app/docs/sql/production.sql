@@ -122,6 +122,8 @@ alter table agro_products add column if not exists n_pct numeric;
 alter table agro_products add column if not exists p_pct numeric;
 alter table agro_products add column if not exists k_pct numeric;
 alter table agro_stock_moves add column if not exists order_date date;
+-- Fertilizer: Ca, Mg, S and the micro elements, kg per 100 kg / 100 L: {"Zn": 0.5, "B": 0.1}.
+alter table agro_products add column if not exists elements jsonb;
 
 -- Same rule as every other table: logged-in Nanini users only.
 do $$

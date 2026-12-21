@@ -460,7 +460,7 @@ class ProductsPage extends StatelessWidget {
                     subtitle: Text([
                       if ((p.activeIngredient ?? '').isNotEmpty) p.activeIngredient!,
                       if ((p.nutrients ?? '').isNotEmpty) p.nutrients!,
-                      if (p.nPct != null || p.pPct != null || p.kPct != null) 'N ${fmtPct(p.nPct)} P ${fmtPct(p.pPct)} K ${fmtPct(p.kPct)}',
+                      if (p.allElements.isNotEmpty) [for (final e in p.allElements.entries) '${e.key} ${fmtPct(e.value)}'].join(' '),
                       if (p.organic != null) p.organic! ? 'organic' : 'inorganic',
                       if ((p.registrationNo ?? '').isNotEmpty) 'Reg. ${p.registrationNo}',
                       if ((p.crops ?? '').isNotEmpty) 'for ${p.crops}',
@@ -504,6 +504,7 @@ class _ProductFormState extends State<_ProductForm> {
   late final pPct = TextEditingController(text: _pct(widget.existing?.pPct));
   late final kPct = TextEditingController(text: _pct(widget.existing?.kPct));
   late bool? organic = widget.existing?.organic;
+  late final other = {for (final e in AgroProduct.otherElements) e: TextEditingController(text: _pct(widget.existing?.elements[e]))};
   static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
   late String unit = widget.existing?.unit ?? (widget.kind == 'fertilizer' ? 'kg' : 'L');
   late bool active = widget.existing?.active ?? true;
@@ -533,9 +534,22 @@ class _ProductFormState extends State<_ProductForm> {
                   const SizedBox(width: 12),
                   Expanded(child: TextField(controller: kPct, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'K %'))),
                 ]),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final e in AgroProduct.otherElements)
+                    SizedBox(
+                      width: 72,
+                      child: TextField(
+                        key: Key('product_$e'),
+                        controller: other[e],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(labelText: '$e %', isDense: true),
+                      ),
+                    ),
+                ]),
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
-                  child: Text('kg N, P and K in 100 kg (or 100 L) -- for the monthly N, P, K totals.', style: TextStyle(color: NaniniColors.muted, fontSize: 12)),
+                  child: Text('kg of each element in 100 kg (or 100 L), as on the label -- for the N, P, K and elements applied.', style: TextStyle(color: NaniniColors.muted, fontSize: 12)),
                 ),
                 const SizedBox(height: 12),
                 Row(children: [
@@ -608,6 +622,12 @@ class _ProductFormState extends State<_ProductForm> {
                         nPct: chem ? null : parseNum(nPct.text),
                         pPct: chem ? null : parseNum(pPct.text),
                         kPct: chem ? null : parseNum(kPct.text),
+                        elements: chem
+                            ? const {}
+                            : {
+                                for (final e in other.entries)
+                                  if ((parseNum(e.value.text) ?? 0) > 0) e.key: parseNum(e.value.text)!,
+                              },
                       )));
               if (ok && context.mounted) Navigator.pop(context);
             },
@@ -621,14 +641,14 @@ String fmtPct(double? v) => v == null ? '-' : '${v == v.roundToDouble() ? v.toSt
 
 /// Asks for the period to print: this month by default. (from, to) as
 /// yyyy-mm-dd, or null when cancelled.
-Future<(String, String)?> pickPrintPeriod(BuildContext context) async {
+Future<(String, String)?> pickPrintPeriod(BuildContext context, {String helpText = 'Period to print', DateTimeRange? initial}) async {
   final now = DateTime.now();
   final r = await showDateRangePicker(
     context: context,
     firstDate: DateTime(2020),
     lastDate: DateTime(now.year + 1, 12, 31),
-    initialDateRange: DateTimeRange(start: DateTime(now.year, now.month), end: DateTime(now.year, now.month, now.day)),
-    helpText: 'Period to print',
+    initialDateRange: initial ?? DateTimeRange(start: DateTime(now.year, now.month), end: DateTime(now.year, now.month, now.day)),
+    helpText: helpText,
   );
   return r == null ? null : (toDateStr(r.start), toDateStr(r.end));
 }

@@ -204,6 +204,7 @@ class AgroProduct {
     this.nPct,
     this.pPct,
     this.kPct,
+    this.elements = const {},
   });
   final String id;
 
@@ -241,6 +242,22 @@ class AgroProduct {
   final double? pPct;
   final double? kPct;
 
+  /// Fertilizer: the other elements in it (Ca, Mg, S and the micro
+  /// elements), each in kg per 100 of its unit, like N, P and K.
+  final Map<String, double> elements;
+
+  /// The elements besides N, P and K, as on fertilizer labels.
+  static const otherElements = ['Ca', 'Mg', 'S', 'Zn', 'B', 'Fe', 'Mn', 'Cu', 'Mo'];
+
+  /// Every element in it, N, P and K first (kg per 100 of its unit).
+  Map<String, double> get allElements => {
+        if ((nPct ?? 0) > 0) 'N': nPct!,
+        if ((pPct ?? 0) > 0) 'P': pPct!,
+        if ((kPct ?? 0) > 0) 'K': kPct!,
+        for (final e in otherElements)
+          if ((elements[e] ?? 0) > 0) e: elements[e]!,
+      };
+
   bool get isChemical => kind == 'chemical';
 
   factory AgroProduct.fromJson(Map<String, dynamic> j) => AgroProduct(
@@ -260,6 +277,10 @@ class AgroProduct {
         nPct: (j['n_pct'] as num?)?.toDouble(),
         pPct: (j['p_pct'] as num?)?.toDouble(),
         kPct: (j['k_pct'] as num?)?.toDouble(),
+        elements: {
+          for (final e in ((j['elements'] as Map?) ?? const {}).entries)
+            if (e.value is num) e.key as String: (e.value as num).toDouble(),
+        },
       );
 
   Map<String, dynamic> toRow() => {
@@ -278,6 +299,7 @@ class AgroProduct {
         'n_pct': nPct,
         'p_pct': pPct,
         'k_pct': kPct,
+        'elements': elements.isEmpty ? null : elements,
       };
 }
 
@@ -381,6 +403,22 @@ class AppProduct {
         'rate_unit': rateUnit,
         'batch_no': batchNo,
       };
+}
+
+/// The elements (kg) [apps] put on, N, P, K first then the others in
+/// label order -- from each product's analysis; a product without one adds
+/// nothing.
+Map<String, double> elementsKg(Iterable<AgroApplication> apps, Map<String, AgroProduct> products) {
+  final out = <String, double>{};
+  for (final a in apps) {
+    for (final l in a.products) {
+      for (final e in (products[l.productId]?.allElements ?? const <String, double>{}).entries) {
+        out[e.key] = (out[e.key] ?? 0) + l.quantity * e.value / 100;
+      }
+    }
+  }
+  const order = ['N', 'P', 'K', ...AgroProduct.otherElements];
+  return {for (final e in order) if (out.containsKey(e)) e: out[e]!};
 }
 
 /// A circle (a pivot) as an outline: [n] points [radiusM] metres round

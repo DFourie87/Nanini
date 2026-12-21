@@ -192,6 +192,40 @@ void main() {
     expect(ProductionDocs.spray, 'REC-FV-32.02');
   });
 
+  test('Elements applied: N, P, K and the micro elements from each product\'s analysis', () {
+    final zinc = AgroProduct(id: 'zn', kind: 'fertilizer', name: 'Zinc mix', unit: 'kg', nPct: 10, elements: {'Zn': 5, 'B': 0.5});
+    final products = {for (final p in [..._products, zinc]) p.id: p};
+    final kg = elementsKg([
+      _fert('x1', '2026-12-01', [('fz1', 100)]),
+      _fert('x2', '2026-12-05', [('zn', 20)]),
+    ], products);
+    expect(kg.keys.toList(), ['N', 'Zn', 'B']);
+    expect(kg['N'], closeTo(28 + 2, 0.001));
+    expect(kg['Zn'], closeTo(1, 0.001));
+    expect(kg['B'], closeTo(0.1, 0.001));
+    final back = AgroProduct.fromJson({'id': 'zn', 'kind': 'fertilizer', 'name': 'Zinc mix', ...zinc.toRow()});
+    expect(back.elements, {'Zn': 5, 'B': 0.5});
+  });
+
+  testWidgets('Fertilizer: the N, P, K and elements report per field / block', (tester) async {
+    final data = _data(apps: [
+      _fert('x1', '2026-12-01', [('fz1', 100)]),
+      _fert('x2', '2026-12-05', [('fz2', 200)]),
+    ]);
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: NutrientReportPage(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-12-01', to: '2026-12-31')));
+    await tester.pumpAndSettle();
+    expect(find.text('Block 3'), findsOneWidget);
+    // N: 28 + 13.4 kg on 2 ha.
+    expect(find.text('41.4 kg'), findsNWidgets(2));
+    expect(find.text('20.7 kg/ha'), findsOneWidget);
+    expect(find.text('P'), findsOneWidget);
+    expect(find.text('K'), findsOneWidget);
+    expect(find.text('Zn'), findsNothing);
+  });
+
   test('A pivot drawn as a circle: 300 m radius is about 28.3 ha', () {
     final c = circlePoints(const LatLng(-23.79, 29.44), 300);
     expect(c, hasLength(72));
