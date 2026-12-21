@@ -1145,6 +1145,14 @@ def detect_and_parse(pages):
     # Universal Leaf, and "ULSA" turns up inside other words).
     if ("Universal Leaf South Africa" in joined or re.search(r"\bULSA\b", joined)) and "Date Of Sale" in joined:
         return parse_tobacco_ulsa(joined)
+    if re.search(r"Your Ref#\s*ULSA\d+", joined) and "Grower No" in joined:
+        # Universal Leaf's tax invoice for its packing ("... - Pg 2.pdf"): the
+        # same charges are deductions on its tobacco invoice -- not a sale.
+        raise AgentDocument("Don't recognise this layout (Universal Leaf's tax invoice for packing, already on its tobacco invoice) -- skipped.")
+    if "PAYMENT SUMMARY FOR PAYMENT DATED" in joined:
+        # Freshmark's payment summary (e.g. Botha Roodt's 92220_20261125_176_.pdf):
+        # kept with the account sales; import_market_payments.py reads it.
+        raise AgentDocument("Don't recognise this layout (a payment summary, not an account sale) -- skipped.")
     raise ParseError("Don't recognise this layout (not a known market-agent account sale) -- skipped.")
 
 

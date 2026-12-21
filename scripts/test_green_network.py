@@ -149,3 +149,29 @@ class GreenNetworkSupplierInvoiceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshmarkPaymentSummaryTest(unittest.TestCase):
+    def test_a_payment_summary_is_an_agent_document_not_an_unknown_layout(self):
+        summary = """PAYMENT SUMMARY FOR PAYMENT DATED : 25/11/2026 11:05:25
+SUPPLIER : 000001 - TEST FARM
+ACC/SL DELIV.NO SUPPL REFNO SALES DEDUCTS VALUE QTYPAID CHEQ/TFER
+11111 222222 33333 1000.00 100.00 900.00 10 Transfer
+1000.00 100.00 900.00 10
+"""
+        with self.assertRaises(AgentDocument):
+            detect_and_parse([summary])
+
+    def test_universal_leafs_packing_tax_invoice_is_an_agent_document(self):
+        page2 = """TAX INVOICE
+Date: 26 Nov 2026
+Test Farm
+Grower No: 1 Your VAT# 1234567890
+Your Ref# ULSA000001
+Description Quantity Price Per Unit Amount Excl. VAT @ 15% Total
+Packing Material 10,00 3,20 32,00 4,80 36,80
+32,00 4,80 36,80
+"""
+        with self.assertRaises(AgentDocument):
+            detect_and_parse([page2])
+
