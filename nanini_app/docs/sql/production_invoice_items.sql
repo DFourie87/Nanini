@@ -190,6 +190,89 @@ returns void language sql security definer set search_path = public as $$
 $$;
 select agro_gypsum_analysis();
 
+-- The same product in another pack size ("GATSKOP 1L", "GATSKOP 20L") gets the
+-- analysis (N, P, K, the elements, organic or not) already entered on one of
+-- them: when it first comes in, and when the analysis is entered later.
+-- A product's own analysis is never changed by this.
+
+-- The name without its pack size: "ALLBUFF-484SL-20L-ZA" -> "allbuff 484sl za".
+create or replace function agro_base_name(p_name text)
+returns text language sql immutable as $$
+  select btrim(regexp_replace(lower(regexp_replace(coalesce(p_name, ''), '\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', ' ', 'gi')), '[^a-z0-9]+', ' ', 'g'))
+$$;
+
+create or replace function agro_has_analysis(p agro_products)
+returns boolean language sql immutable as $$
+  select coalesce(p.n_pct, 0) > 0 or coalesce(p.p_pct, 0) > 0 or coalesce(p.k_pct, 0) > 0
+      or (p.elements is not null and p.elements <> '{}'::jsonb)
+$$;
+
+-- A new product without an analysis: take its other pack size's.
+create or replace function agro_products_analysis_in()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+declare
+  src agro_products;
+begin
+  if agro_has_analysis(new) then
+    return new;
+  end if;
+  select * into src from agro_products p
+   where p.kind = new.kind and p.id is distinct from new.id
+     and agro_base_name(p.name) = agro_base_name(new.name) and agro_base_name(new.name) <> ''
+     and agro_has_analysis(p)
+   order by p.created_at
+   limit 1;
+  if found then
+    new.n_pct := src.n_pct;
+    new.p_pct := src.p_pct;
+    new.k_pct := src.k_pct;
+    new.elements := src.elements;
+    new.organic := coalesce(new.organic, src.organic);
+    new.nutrients := coalesce(new.nutrients, src.nutrients);
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists agro_products_analysis_in on agro_products;
+create trigger agro_products_analysis_in
+  before insert on agro_products
+  for each row execute function agro_products_analysis_in();
+
+-- An analysis entered on one pack size: onto its other sizes that have none.
+create or replace function agro_products_analysis_out()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  if pg_trigger_depth() > 1 or not agro_has_analysis(new) or agro_base_name(new.name) = '' then
+    return null;
+  end if;
+  update agro_products p
+     set n_pct = new.n_pct, p_pct = new.p_pct, k_pct = new.k_pct, elements = new.elements,
+         organic = coalesce(p.organic, new.organic), nutrients = coalesce(p.nutrients, new.nutrients)
+   where p.kind = new.kind and p.id <> new.id
+     and agro_base_name(p.name) = agro_base_name(new.name)
+     and not agro_has_analysis(p);
+  return null;
+end
+$$;
+
+drop trigger if exists agro_products_analysis_out on agro_products;
+create trigger agro_products_analysis_out
+  after insert or update of n_pct, p_pct, k_pct, elements on agro_products
+  for each row execute function agro_products_analysis_out();
+
+-- The products already in: the ones without an analysis get their other size's.
+update agro_products p
+   set n_pct = src.n_pct, p_pct = src.p_pct, k_pct = src.k_pct, elements = src.elements,
+       organic = coalesce(p.organic, src.organic), nutrients = coalesce(p.nutrients, src.nutrients)
+  from (select distinct on (kind, agro_base_name(name)) * from agro_products a
+         where agro_has_analysis(a) and agro_base_name(a.name) <> ''
+         order by kind, agro_base_name(name), created_at) src
+ where p.kind = src.kind and p.id <> src.id and agro_base_name(p.name) = agro_base_name(src.name)
+   and not agro_has_analysis(p);
+
 select 'invoice items ready' as done,
        (select count(*) from agro_products where kind = 'fertilizer') as fertilizers,
        (select count(*) from agro_products where kind = 'chemical') as chemicals,
