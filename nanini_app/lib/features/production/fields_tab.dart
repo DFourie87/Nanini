@@ -366,7 +366,11 @@ class ApplicationTile extends StatelessWidget {
         if ((app.operatorName ?? '').isNotEmpty) 'by ${app.operatorName}',
         if (harvest != null) 'harvest from ${fmtDateDisplay(harvest)}',
       ].join(' · ')),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (applicationCost(app, products) case final c when c.total > 0 || c.unpriced.isEmpty)
+          Text('${fmtRCents(c.total)}${c.unpriced.isEmpty ? '' : '+'}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        const Icon(Icons.chevron_right),
+      ]),
       onTap: () => showApplicationForm(context, data, kind: app.kind, farmId: app.farmId, existing: app),
     );
   }

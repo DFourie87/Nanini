@@ -206,6 +206,10 @@ class AgroProduct {
     this.kPct,
     this.elements = const {},
     this.supplier,
+    this.price,
+    this.priceDate,
+    this.priceSource,
+    this.priceManual = false,
   });
   final String id;
 
@@ -250,6 +254,17 @@ class AgroProduct {
   /// The supplier whose invoices it came from (docs/sql/production_invoice_items.sql).
   final String? supplier;
 
+  /// Price per L / kg (excl. VAT): from the latest invoice it is on
+  /// ([priceSource], [priceDate]), or typed in ([priceManual]).
+  final double? price;
+  final String? priceDate;
+  final String? priceSource;
+  final bool priceManual;
+
+  /// A chemical that also feeds the plant (a foliar fertilizer, e.g. from
+  /// Laeveld): sprayed and kept in the chemical shed, its elements count.
+  bool get isFoliarFeed => isChemical && allElements.isNotEmpty;
+
   /// The elements besides N, P and K, as on fertilizer labels.
   static const otherElements = ['Ca', 'Mg', 'S', 'Zn', 'B', 'Fe', 'Mn', 'Cu', 'Mo'];
 
@@ -286,6 +301,10 @@ class AgroProduct {
             if (e.value is num) e.key as String: (e.value as num).toDouble(),
         },
         supplier: j['supplier'] as String?,
+        price: (j['price'] as num?)?.toDouble(),
+        priceDate: j['price_date'] as String?,
+        priceSource: j['price_source'] as String?,
+        priceManual: j['price_manual'] as bool? ?? false,
       );
 
   Map<String, dynamic> toRow() => {
@@ -306,6 +325,10 @@ class AgroProduct {
         'k_pct': kPct,
         'elements': elements.isEmpty ? null : elements,
         'supplier': supplier,
+        'price': price,
+        'price_date': priceDate,
+        'price_source': priceSource,
+        'price_manual': priceManual,
       };
 }
 
@@ -425,6 +448,37 @@ Map<String, double> elementsKg(Iterable<AgroApplication> apps, Map<String, AgroP
   }
   const order = ['N', 'P', 'K', ...AgroProduct.otherElements];
   return {for (final e in order) if (out.containsKey(e)) e: out[e]!};
+}
+
+/// What [app]'s products cost (excl. VAT) at their prices, and the names
+/// of those with no price yet (not counted).
+({double total, List<String> unpriced}) applicationCost(AgroApplication app, Map<String, AgroProduct> products) {
+  var total = 0.0;
+  final unpriced = <String>[];
+  for (final l in app.products) {
+    final p = products[l.productId];
+    if (p?.price == null) {
+      unpriced.add(p?.name ?? '?');
+    } else {
+      total += l.quantity * p!.price!;
+    }
+  }
+  return (total: total, unpriced: unpriced);
+}
+
+/// The applications that put elements on the soil or plant: the fertilizer
+/// ones, and sprays with a foliar fertilizer in the tank (only those lines).
+List<AgroApplication> feedingApplications(Iterable<AgroApplication> apps, Map<String, AgroProduct> products) {
+  final out = <AgroApplication>[];
+  for (final a in apps) {
+    if (!a.isSpray) {
+      out.add(a);
+      continue;
+    }
+    final foliar = a.products.where((l) => products[l.productId]?.isFoliarFeed ?? false).toList();
+    if (foliar.isNotEmpty) out.add(a.withProducts(foliar));
+  }
+  return out;
 }
 
 /// A circle (a pivot) as an outline: [n] points [radiusM] metres round

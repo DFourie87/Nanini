@@ -127,7 +127,9 @@ pw.Widget _signBox(String label) => pw.SizedBox(
 /// The applications of [kind] on [farmId] in [from]..[to], grouped by
 /// block and crop (each its own sheet), blocks by name, oldest first.
 List<((ProductionBlock?, Planting?), List<AgroApplication>)> _groups(ProductionData data, String kind, String farmId, String from, String to) {
-  final apps = data.applications.where((a) => a.kind == kind && a.farmId == farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0).toList()
+  final inPeriod = data.applications.where((a) => a.farmId == farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0);
+  // The fertilizer record also has the foliar fertilizers sprayed with the chemicals.
+  final apps = (kind == 'fertilizer' ? feedingApplications(inPeriod, data.productsById) : inPeriod.where((a) => a.kind == kind)).toList()
     ..sort((a, b) => a.date.compareTo(b.date) != 0 ? a.date.compareTo(b.date) : (a.startTime ?? '').compareTo(b.startTime ?? ''));
   final by = <String, List<AgroApplication>>{};
   for (final a in apps) {
@@ -318,7 +320,7 @@ Future<pw.Document> buildFertilizerRegister({required ProductionData data, requi
         k += kg.k;
         bool has(double? v) => (v ?? 0) > 0;
         rows.add(pw.TableRow(verticalAlignment: pw.TableCellVerticalAlignment.top, children: [
-          i == 0 ? _cell(fmtDateDisplay(a.date), sub: a.method) : _cell(''),
+          i == 0 ? _cell(fmtDateDisplay(a.date), sub: a.isSpray ? 'Foliar (in the spray)' : a.method) : _cell(''),
           _cell(pr?.name ?? '?', bold: true, sub: [if ((pr?.nutrients ?? '').isNotEmpty) pr!.nutrients!, if ((l.batchNo ?? '').isNotEmpty) 'Batch ${l.batchNo}'].join('\n')),
           _cell(q, sub: sub),
           i == 0 ? _cell(a.operatorName ?? '') : _cell(''),

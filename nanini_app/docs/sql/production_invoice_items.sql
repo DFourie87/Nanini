@@ -11,8 +11,16 @@
 -- Run once in the Supabase SQL editor after production.sql and
 -- suppliers_purchases.sql; safe to run again.
 
+-- Fertilizers' (and foliar fertilizers') other elements, as in production.sql.
+alter table agro_products add column if not exists elements jsonb;
 -- Which supplier's invoices it came from.
 alter table agro_products add column if not exists supplier text;
+-- Its price per L / kg (excl. VAT): from the latest invoice it is on, or
+-- typed in (price_manual: then the invoices no longer change it).
+alter table agro_products add column if not exists price numeric;
+alter table agro_products add column if not exists price_date date;
+alter table agro_products add column if not exists price_source text;
+alter table agro_products add column if not exists price_manual boolean not null default false;
 
 -- The kind of product a supplier's invoices hold, or null: not one of them.
 create or replace function agro_kind_for_supplier(p_supplier text)
@@ -45,7 +53,49 @@ returns text language sql immutable as $$
   select case when p_kind = 'fertilizer' or p_name ~* '\d\s*(kg|g)\M' then 'kg' else 'L' end
 $$;
 
--- Adds the line's item when it isn't a product yet (same name, any case).
+-- The pack size in the product's unit from its name: "ALLBUFF-484SL-20L-ZA"
+-- -> 20 (L), "KICKBACK 700 WP 5KG" -> 5 (kg), "500ML" -> 0.5 (L); the last
+-- one in the name; null when there is none (or it is in another unit).
+create or replace function agro_pack_size(p_name text, p_unit text)
+returns numeric language plpgsql immutable as $$
+declare
+  m text[];
+  v numeric;
+  u text;
+begin
+  for m in select regexp_matches(coalesce(p_name, ''), '(\d+(?:[.,]\d+)?)\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', 'gi') loop
+    v := replace(m[1], ',', '.')::numeric;
+    u := upper(m[2]);
+  end loop;
+  if v is null or v <= 0 then return null; end if;
+  if p_unit = 'L' and u in ('L', 'LT', 'LTR') then return v; end if;
+  if p_unit = 'L' and u = 'ML' then return v / 1000; end if;
+  if p_unit = 'kg' and u = 'KG' then return v; end if;
+  if p_unit = 'kg' and u = 'G' then return v / 1000; end if;
+  return null;
+end
+$$;
+
+-- The price per L / kg (excl. VAT) of an invoice line: Omnia invoices by
+-- the ton (TN), so per kg = amount / (tons x 1000); the others per pack, so
+-- amount / (packs x the pack size in the name). Null: can't tell.
+create or replace function agro_line_price(p_supplier text, p_name text, p_unit text, p_qty numeric, p_excl numeric)
+returns numeric language plpgsql immutable as $$
+declare
+  pack numeric;
+begin
+  if coalesce(p_qty, 0) <= 0 or coalesce(p_excl, 0) <= 0 then return null; end if;
+  if p_supplier ilike '%omnia%' and p_unit = 'kg' then
+    return round(p_excl / (p_qty * 1000), 4);
+  end if;
+  pack := agro_pack_size(p_name, p_unit);
+  if pack is null then return null; end if;
+  return round(p_excl / (p_qty * pack), 4);
+end
+$$;
+
+-- Adds the line's item when it isn't a product yet (same name, any case),
+-- and its price from this invoice when it is the latest one.
 create or replace function agro_products_from_invoice_line()
 returns trigger language plpgsql security definer set search_path = public
 as $$
@@ -65,6 +115,14 @@ begin
   insert into agro_products (kind, name, unit, supplier)
   select v_kind, v_name, agro_item_unit(v_kind, v_name), v_supplier
    where not exists (select 1 from agro_products p where p.kind = v_kind and lower(p.name) = lower(v_name));
+  update agro_products p
+     set price = x.price, price_date = x.doc_date, price_source = x.source
+    from (select agro_line_price(v_supplier, v_name, p2.unit, new.quantity, new.excl_amount) as price, d.doc_date,
+                 v_supplier || ' invoice' || coalesce(' ' || d.reference, '') as source, p2.id
+            from agro_products p2, supplier_docs d
+           where p2.kind = v_kind and lower(p2.name) = lower(v_name) and d.id = new.doc_id) x
+   where p.id = x.id and x.price is not null and not p.price_manual
+     and (p.price_date is null or x.doc_date >= p.price_date);
   return new;
 end
 $$;
@@ -89,7 +147,23 @@ select x.kind, x.name, agro_item_unit(x.kind, x.name), x.supplier
   ) x
  where not exists (select 1 from agro_products p where p.kind = x.kind and lower(p.name) = lower(x.name));
 
+-- Their prices from the latest invoice each is on.
+update agro_products p
+   set price = x.price, price_date = x.doc_date, price_source = x.source
+  from (
+    select distinct on (p2.id) p2.id, agro_line_price(s.name, p2.name, p2.unit, l.quantity, l.excl_amount) as price, d.doc_date,
+           s.name || ' invoice' || coalesce(' ' || d.reference, '') as source
+      from agro_products p2
+      join suppliers s on agro_kind_for_supplier(s.name) = p2.kind
+      join supplier_docs d on d.supplier_id = s.id and d.kind = 'invoice'
+      join supplier_doc_lines l on l.doc_id = d.id and lower(agro_item_name(l.description)) = lower(p2.name)
+     where agro_line_price(s.name, p2.name, p2.unit, l.quantity, l.excl_amount) is not null
+     order by p2.id, d.doc_date desc, l.line_no
+  ) x
+ where p.id = x.id and not p.price_manual;
+
 select 'invoice items ready' as done,
        (select count(*) from agro_products where kind = 'fertilizer') as fertilizers,
        (select count(*) from agro_products where kind = 'chemical') as chemicals,
+       (select count(*) from agro_products where price is not null) as with_a_price,
        (select string_agg(distinct s.name, ', ') from suppliers s where agro_kind_for_supplier(s.name) is not null) as from_suppliers;

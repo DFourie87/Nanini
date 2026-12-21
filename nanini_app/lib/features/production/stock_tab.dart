@@ -467,6 +467,8 @@ class ProductsPage extends StatelessWidget {
                       if (p.phiDays != null) 'PHI ${p.phiDays} days',
                       if (p.reiHours != null) 'REI ${p.reiHours} h',
                       'per ${p.unit}',
+                      if (p.price != null) '${fmtRCents(p.price)}/${p.unit}',
+                      if (p.isFoliarFeed) 'foliar fertilizer',
                       if ((p.supplier ?? '').isNotEmpty) 'from ${p.supplier} invoices',
                       if (!p.active) 'not used any more',
                     ].join(' · ')),
@@ -505,6 +507,8 @@ class _ProductFormState extends State<_ProductForm> {
   late final pPct = TextEditingController(text: _pct(widget.existing?.pPct));
   late final kPct = TextEditingController(text: _pct(widget.existing?.kPct));
   late bool? organic = widget.existing?.organic;
+  late final price = TextEditingController(text: widget.existing?.price == null ? '' : widget.existing!.price!.toStringAsFixed(2));
+  late bool foliar = widget.existing?.isFoliarFeed ?? false;
   late final other = {for (final e in AgroProduct.otherElements) e: TextEditingController(text: _pct(widget.existing?.elements[e]))};
   static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
   late String unit = widget.existing?.unit ?? (widget.kind == 'fertilizer' ? 'kg' : 'L');
@@ -525,7 +529,16 @@ class _ProductFormState extends State<_ProductForm> {
                 const SizedBox(height: 12),
                 TextField(controller: crops, decoration: const InputDecoration(labelText: 'Registered for the crops (on the label)')),
                 const SizedBox(height: 12),
-              ] else ...[
+                SwitchListTile(
+                  key: const Key('product_foliar'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Foliar fertilizer'),
+                  subtitle: const Text('Sprayed with the chemicals, but feeds the plant: its elements count in the N, P, K report and the fertilizer record.'),
+                  value: foliar,
+                  onChanged: (v) => setState(() => foliar = v),
+                ),
+              ],
+              if (!chem || foliar) ...[
                 TextField(controller: nutrients, decoration: const InputDecoration(labelText: 'Nutrients (e.g. 2:3:4 (30), LAN 28% N)')),
                 const SizedBox(height: 12),
                 Row(children: [
@@ -567,6 +580,21 @@ class _ProductFormState extends State<_ProductForm> {
                 ]),
                 const SizedBox(height: 12),
               ],
+              TextField(
+                key: const Key('product_price'),
+                controller: price,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Price per $unit (excl. VAT)',
+                  prefixText: 'R ',
+                  helperText: widget.existing?.price == null
+                      ? null
+                      : widget.existing!.priceManual
+                          ? 'Typed in${widget.existing!.priceDate == null ? '' : ' on ${fmtDateDisplay(widget.existing!.priceDate)}'}'
+                          : 'From ${widget.existing!.priceSource ?? 'an invoice'} of ${fmtDateDisplay(widget.existing!.priceDate)} -- a new invoice updates it',
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(controller: reg, decoration: InputDecoration(labelText: chem ? 'Registration no. (Act 36, L-number)' : 'Registration no. (Act 36, K / B-number)')),
               const SizedBox(height: 12),
               Row(children: [
@@ -604,6 +632,8 @@ class _ProductFormState extends State<_ProductForm> {
                 return;
               }
               String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+              final e = widget.existing;
+              final priceChanged = parseNum(price.text)?.toStringAsFixed(2) != e?.price?.toStringAsFixed(2);
               final ok = await trySave(
                   context,
                   () => widget.data.repo.saveProduct(AgroProduct(
@@ -615,16 +645,21 @@ class _ProductFormState extends State<_ProductForm> {
                         unit: unit,
                         phiDays: chem ? int.tryParse(phi.text.trim()) : null,
                         reiHours: chem ? int.tryParse(rei.text.trim()) : null,
-                        nutrients: chem ? null : t(nutrients),
+                        nutrients: chem && !foliar ? null : t(nutrients),
                         notes: t(notes),
                         active: active,
                         crops: chem ? t(crops) : null,
                         supplier: widget.existing?.supplier,
-                        organic: chem ? null : organic,
-                        nPct: chem ? null : parseNum(nPct.text),
-                        pPct: chem ? null : parseNum(pPct.text),
-                        kPct: chem ? null : parseNum(kPct.text),
-                        elements: chem
+                        // A price typed in (changed): the invoices no longer change it.
+                        price: priceChanged ? parseNum(price.text) : e?.price,
+                        priceDate: priceChanged ? todayStr() : e?.priceDate,
+                        priceSource: priceChanged ? null : e?.priceSource,
+                        priceManual: priceChanged || (e?.priceManual ?? false),
+                        organic: chem && !foliar ? null : organic,
+                        nPct: chem && !foliar ? null : parseNum(nPct.text),
+                        pPct: chem && !foliar ? null : parseNum(pPct.text),
+                        kPct: chem && !foliar ? null : parseNum(kPct.text),
+                        elements: chem && !foliar
                             ? const {}
                             : {
                                 for (final e in other.entries)

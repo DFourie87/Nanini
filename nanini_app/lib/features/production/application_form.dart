@@ -264,6 +264,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                         ),
                       ),
                     ..._labelWarnings(draft),
+                    if (draft.products.isNotEmpty) _costLine(draft),
                     if (spray) ...[
                       const SizedBox(height: 12),
                       Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -344,6 +345,23 @@ class _ApplicationFormState extends State<ApplicationForm> {
     );
   }
 
+  /// What the products applied cost, in total and per ha.
+  Widget _costLine(AgroApplication a) {
+    final c = applicationCost(a, data.productsById);
+    final area = a.areaHa ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        [
+          'Cost of what was applied: ${fmtRCents(c.total)} excl. VAT${area > 0 ? ' (${fmtRCents(c.total / area)}/ha)' : ''}',
+          if (c.unpriced.isNotEmpty) 'No price yet for ${c.unpriced.join(', ')} -- not counted',
+        ].join('\n'),
+        key: const Key('app_cost'),
+        style: TextStyle(fontWeight: FontWeight.w700, color: c.unpriced.isEmpty ? NaniniColors.ink : NaniniColors.amber),
+      ),
+    );
+  }
+
   String blockLabel() => ProductionBlock.kindLabel(data.block(blockId)?.kind ?? 'field').toLowerCase();
 
   /// A chemical not registered for the crop (its "registered for" list
@@ -400,6 +418,9 @@ class _ApplicationFormState extends State<ApplicationForm> {
           ),
           SizedBox(width: 140, child: TextField(controller: l.batch, decoration: const InputDecoration(labelText: 'Batch no.'))),
           if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
+          if (p != null && q != null && q > 0)
+            Text(p.price == null ? 'No price yet' : fmtRCents(q * p.price!),
+                style: TextStyle(fontWeight: FontWeight.w700, color: p.price == null ? NaniniColors.muted : NaniniColors.ink)),
           if (stock != null)
             Text('In the shed: ${fmtQty(stock, p!.unit)}',
                 style: TextStyle(color: q != null && q > stock ? NaniniColors.red : NaniniColors.muted, fontWeight: q != null && q > stock ? FontWeight.w700 : null)),

@@ -128,6 +128,9 @@ class _RegisterTabState extends State<RegisterTab> {
     final apps = data.applications.where((a) => a.kind == widget.kind && a.farmId == widget.farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0).toList()
       ..sort((a, b) => b.date.compareTo(a.date));
     final missingHarvest = spray ? apps.where((a) => a.harvestDate == null).length : 0;
+    final costs = [for (final a in apps) applicationCost(a, data.productsById)];
+    final monthCost = costs.fold<double>(0, (s, c) => s + c.total);
+    final unpriced = {for (final c in costs) ...c.unpriced};
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -168,6 +171,15 @@ class _RegisterTabState extends State<RegisterTab> {
             label: Text(spray ? 'Print spraying record' : 'Print fertilizer record'),
           ),
         ]),
+        if (apps.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Cost this month: ${fmtRCents(monthCost)} excl. VAT${unpriced.isEmpty ? '' : ' -- no price yet for ${unpriced.join(', ')}'}',
+              key: Key('month_cost_${widget.kind}'),
+              style: TextStyle(fontWeight: FontWeight.w700, color: unpriced.isEmpty ? NaniniColors.ink : NaniniColors.amber),
+            ),
+          ),
         if (missingHarvest > 0)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -254,7 +266,8 @@ class _NutrientReportPageState extends State<NutrientReportPage> {
   Widget build(BuildContext context) {
     final data = widget.data;
     final products = data.productsById;
-    final apps = data.applications.where((a) => a.kind == 'fertilizer' && a.farmId == widget.farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0).toList();
+    // The fertilizer applications, and the foliar fertilizers sprayed with the chemicals.
+    final apps = feedingApplications(data.applications.where((a) => a.farmId == widget.farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0), products);
     final byBlock = <String, List<AgroApplication>>{};
     for (final a in apps) {
       (byBlock[a.blockId] ??= []).add(a);

@@ -227,6 +227,33 @@ void main() {
     expect(find.text('Zn'), findsNothing);
   });
 
+  test('Price of an application: the amounts applied at the products\' prices; foliar feeds count as fertilizer', () {
+    final priced = {
+      for (final p in [
+        AgroProduct(id: 'c1', kind: 'chemical', name: 'Testacide 500 SC', unit: 'L', price: 45),
+        AgroProduct(id: 'gk', kind: 'chemical', name: 'GATSKOP 1L', unit: 'L', price: 90, nPct: 5, elements: {'Zn': 2}),
+        AgroProduct(id: 'fz1', kind: 'fertilizer', name: 'LAN 28', unit: 'kg', nPct: 28),
+      ])
+        p.id: p,
+    };
+    final spray = _spray(qty: 3).withProducts([AppProduct(productId: 'c1', quantity: 3), AppProduct(productId: 'gk', quantity: 2)]);
+    final c = applicationCost(spray, priced);
+    expect(c.total, 3 * 45 + 2 * 90);
+    expect(c.unpriced, isEmpty);
+    final f = applicationCost(_fert('x', '2026-12-01', [('fz1', 100)]), priced);
+    expect(f.total, 0);
+    expect(f.unpriced, ['LAN 28']);
+    expect(priced['gk']!.isFoliarFeed, isTrue);
+    expect(priced['c1']!.isFoliarFeed, isFalse);
+    // The spray's foliar feed counts: only its line.
+    final feeding = feedingApplications([spray, _fert('x', '2026-12-01', [('fz1', 100)])], priced);
+    expect(feeding, hasLength(2));
+    expect(feeding.first.products.single.productId, 'gk');
+    final kg = elementsKg(feeding, priced);
+    expect(kg['N'], closeTo(0.1 + 28, 0.001));
+    expect(kg['Zn'], closeTo(0.04, 0.001));
+  });
+
   test('A pivot drawn as a circle: 300 m radius is about 28.3 ha', () {
     final c = circlePoints(const LatLng(-23.79, 29.44), 300);
     expect(c, hasLength(72));
