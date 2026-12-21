@@ -12,6 +12,21 @@ import 'production_models.dart';
 /// Somewhere in Limpopo, for a farm with nothing drawn yet.
 const kFarmMapStart = LatLng(-23.9, 29.45);
 
+/// Where each farm is (a point on it), by its name: the map opens there
+/// until the farm's blocks are drawn. Only the farms given so far.
+const kFarmPoints = <String, LatLng>{
+  'limpopodraai': LatLng(-23.355041661264437, 27.578083324438964),
+};
+
+/// The point to open [farmName]'s map on, or null when it isn't known.
+LatLng? farmPoint(String? farmName) {
+  final n = (farmName ?? '').toLowerCase();
+  for (final e in kFarmPoints.entries) {
+    if (n.contains(e.key)) return e.value;
+  }
+  return null;
+}
+
 /// The map's look, like Google Maps: satellite (with roads and place names)
 /// or the road map.
 enum MapLook { satellite, map }
@@ -62,8 +77,11 @@ ProductionBlock? blockAt(LatLng p, List<ProductionBlock> blocks) {
 /// The farm's map: each field, block and nethouse drawn on it, coloured by
 /// kind with its name (and what's in it); tap one to pick it.
 class FarmMap extends StatefulWidget {
-  const FarmMap({super.key, required this.blocks, required this.labelOf, this.selectedId, required this.onSelect, this.tiles = true});
+  const FarmMap({super.key, required this.blocks, required this.labelOf, this.selectedId, required this.onSelect, this.tiles = true, this.centre});
   final List<ProductionBlock> blocks;
+
+  /// Where the farm is: the map opens there until blocks are drawn.
+  final LatLng? centre;
 
   /// The text on a block (its name and crop).
   final String Function(ProductionBlock) labelOf;
@@ -129,8 +147,8 @@ class _FarmMapState extends State<FarmMap> {
           FlutterMap(
             mapController: controller,
             options: MapOptions(
-              initialCenter: kFarmMapStart,
-              initialZoom: 12,
+              initialCenter: widget.centre ?? kFarmMapStart,
+              initialZoom: widget.centre == null ? 12 : 15,
               maxZoom: 20,
               initialCameraFit: pts.length >= 2 ? CameraFit.coordinates(coordinates: pts, padding: const EdgeInsets.all(40), maxZoom: 18) : null,
               onMapReady: () {
@@ -339,7 +357,10 @@ LatLng? parseCoordinates(String s) {
 /// Draw a field, block or nethouse: tap its corners on the map, one after
 /// the other. Returns the outline, or null when cancelled.
 class BlockDrawPage extends StatefulWidget {
-  const BlockDrawPage({super.key, required this.name, required this.kind, this.start = const [], this.others = const [], this.tiles = true});
+  const BlockDrawPage({super.key, required this.name, required this.kind, this.start = const [], this.others = const [], this.tiles = true, this.centre});
+
+  /// Where the farm is: the map opens there when nothing is drawn yet.
+  final LatLng? centre;
   final String name;
   final String kind;
   final List<LatLng> start;
@@ -368,8 +389,8 @@ class _BlockDrawPageState extends State<BlockDrawPage> {
           FlutterMap(
             mapController: controller,
             options: MapOptions(
-              initialCenter: kFarmMapStart,
-              initialZoom: 12,
+              initialCenter: widget.centre ?? kFarmMapStart,
+              initialZoom: widget.centre == null ? 12 : 15,
               maxZoom: 20,
               initialCameraFit: around.length >= 2 ? CameraFit.coordinates(coordinates: around, padding: const EdgeInsets.all(60), maxZoom: 18) : null,
               onTap: (_, p) => setState(() => pts.add(p)),

@@ -10,6 +10,7 @@ import 'package:nanini_app/features/capture/capture_models.dart';
 import 'package:nanini_app/features/capture/captured_review_screen.dart' show captureDetailLines;
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/production/application_form.dart';
+import 'package:nanini_app/features/production/farm_map.dart';
 import 'package:nanini_app/features/production/production_data.dart';
 import 'package:nanini_app/features/production/production_home_screen.dart';
 import 'package:nanini_app/features/production/production_models.dart';
@@ -189,6 +190,12 @@ void main() {
     // Nothing in the period: still one sheet, saying so.
     expect(await save('none', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2025-01-01', to: '2025-01-31')), 1);
     expect(ProductionDocs.spray, 'REC-FV-32.02');
+  });
+
+  test('Each farm\'s map opens on the farm (when its point is known)', () {
+    expect(farmPoint('Limpopodraai'), const LatLng(-23.355041661264437, 27.578083324438964));
+    expect(farmPoint('Farm Limpopodraai - Stockpoort'), isNotNull);
+    expect(farmPoint('Testfarm'), isNull);
   });
 
   test('Only Doornbult is GLOBALG.A.P. registered', () async {

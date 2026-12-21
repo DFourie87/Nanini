@@ -51,6 +51,7 @@ class _FieldsTabState extends State<FieldsTab> {
       labelOf: _label,
       selectedId: sel?.id,
       tiles: widget.mapTiles,
+      centre: farmPoint(data.farms.where((f) => f.id == widget.farmId).firstOrNull?.name),
       onSelect: (b) => setState(() => selected = b?.id),
     );
     final side = sel == null
@@ -156,6 +157,7 @@ class BlockPanel extends StatelessWidget {
         start: block.boundary,
         others: data.blocksOf(block.farmId).where((b) => b.id != block.id).toList(),
         tiles: mapTiles,
+        centre: farmPoint(data.farms.where((f) => f.id == block.farmId).firstOrNull?.name),
       ),
     ));
     if (pts == null || !context.mounted) return;
