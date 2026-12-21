@@ -90,5 +90,62 @@ POWK PC100 CL1 L * RED 1320 59.67 78770.00 0
             detect_and_parse([daily])
 
 
+# Since November 2026 its copy says "Supplier Invoice" (not "Copy Supp. Inv").
+NEW_INVOICE = """Supplier Invoice
+Date 18/11/26
+Page 1
+Document No IN100958
+Green Network Fresh Produce (Pty) Ltd.
+Deliver to
+Nanini Boerdery
+Account Your Reference Tax Exempt Tax Reference Sales Code
+NAN001 99130-3 N Exclusive
+Code Description Quantity Unit Unit Price Disc% Tax Nett Price
+POTC1M7 Potato Class 1 Med 7kg 500 40.00 0.00% 20,000.00
+0180410 GN Commission @ 10% 15.00% -2,000.00
+Sub Total 18,000.00
+Discount @ 0.00% 0.00
+Amount Excl Tax 18,000.00
+Received in good order
+Tax -300.00
+Signed___________________ Date__________________ Total 17,700.00
+"""
+
+NEW_PALLETS = """Supplier Invoice
+Date 18/11/26
+Page 1
+Document No IN100960
+Green Network Fresh Produce (Pty) Ltd.
+Account Your Reference Tax Exempt Tax Reference Sales Code
+NAN001 99130-3-PAL N Exclusive
+Code Description Quantity Unit Unit Price Disc% Tax Nett Price
+0196100 4 PALLETS @ R65 INCL 15.00% 226.09
+Sub Total 226.09
+Discount @ 0.00% 0.00
+Amount Excl Tax 226.09
+Received in good order
+Tax 33.91
+Signed___________________ Date__________________ Total 260.00
+"""
+
+
+class GreenNetworkSupplierInvoiceTest(unittest.TestCase):
+    def test_the_new_heading_is_read(self):
+        reports = detect_and_parse([NEW_INVOICE, NEW_PALLETS])
+        self.assertEqual(len(reports), 1)
+        r = reports[0]
+        self.assertEqual((r["report_number"], r["report_date"], r["gross_total"], r["commission_before_vat"], r["vat"], r["nett_amount"]),
+                         ("IN100958", "2026-11-18", 20000.0, 2000.0, 300.0, 17700.0))
+        self.assertEqual([(d["label"], d["amount"], d["vat"]) for d in r["deductions"]][1],
+                         ("Pallets paid for: 4 PALLETS @ R65 INCL (IN100960)", -226.09, -33.91))
+
+    def test_its_pallet_invoice_on_its_own_names_its_load(self):
+        from import_sales_report import PalletInvoice
+        with self.assertRaises(PalletInvoice) as e:
+            detect_and_parse([NEW_PALLETS])
+        (doc_no, _, _, load), = e.exception.pallets
+        self.assertEqual((doc_no, load), ("IN100960", "99130-3"))
+
+
 if __name__ == "__main__":
     unittest.main()

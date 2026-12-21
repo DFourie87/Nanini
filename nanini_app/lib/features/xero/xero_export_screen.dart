@@ -303,7 +303,7 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       }
       final all = xeroInvoices(reports: reports, lineItems: lines, deductions: deductions, customers: await SalesRepository().fetchCustomers());
       String idOf(XeroInvoice i) => i.report.id!;
-      final split = await _notSentYet('sales_reports', all, idOf, (i) => i.total, newOnlyInvoices);
+      final split = await _notSentYet('sales_reports', all, idOf, (i) => i.total, newOnlyInvoices, addOn: (i) => i.isPallets);
       if (split == null || !mounted) return;
       final invoices = split.fresh;
       if (invoices.isEmpty) {
@@ -311,12 +311,13 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
         return;
       }
       if (direct) {
-        await _sendToXero('sales_reports', 'account sales', invoices, xeroInvoiceDraft, _changes('sales_reports', split.changed, (i) => '${i.number} (${i.contact})', idOf, (i) => i.total));
+        await _sendToXero('sales_reports', 'account sales', invoices, xeroInvoiceDraft, _changes('sales_reports', split.changed, (i) => '${i.number} (${i.contact})', idOf, (i) => i.total),
+            sentBefore: split.sentBefore);
         return;
       }
       final saved = await _save('Xero sales invoices${_who(one?.name)} $_period.csv', xeroInvoiceRows(invoices));
       if (!saved || !mounted) return;
-      final marked = await _markSent('sales_reports', xeroTotalsByDoc(invoices, idOf, (i) => i.total));
+      final marked = await _markSent('sales_reports', xeroSentTotals(xeroTotalsByDoc(invoices, idOf, (i) => i.total), split.sentBefore));
       if (!mounted) return;
       final nett = invoices.fold(0.0, (s, i) => s + i.total);
       final oneLine = invoices.where((i) => !i.deductionsByLine).length;
@@ -371,7 +372,7 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       final accounts = [for (final s in suppliers) if (one == null || s.id == one.id) SupplierAccount(s, docs, payments)];
       final allBills = xeroBills(purchasesFor(accounts, docLines, rules, toDateStr(from), toDateStr(to), chart: chart));
       String idOf(XeroBill b) => b.doc.id;
-      final split = allBills.isEmpty ? (fresh: allBills, changed: <XeroBill>[], alreadySent: 0) : await _notSentYet('supplier_docs', allBills, idOf, (b) => b.total, newOnlyBills);
+      final split = allBills.isEmpty ? (fresh: allBills, changed: <XeroBill>[], alreadySent: 0, sentBefore: <String, double>{}) : await _notSentYet('supplier_docs', allBills, idOf, (b) => b.total, newOnlyBills);
       if (split == null || !mounted) return;
       final bills = split.fresh;
       if (allBills.isNotEmpty && bills.isEmpty) {
@@ -507,7 +508,8 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
   /// Sends [items] straight to Xero as drafts: those Xero already has are
   /// left out (and marked sent), the rest sent; only what Xero accepted is
   /// marked sent. Says what Xero refused, and why.
-  Future<void> _sendToXero<T>(String table, String what, List<T> items, XeroDraft Function(T, Map<String, String>) build, _Changed changed) async {
+  Future<void> _sendToXero<T>(String table, String what, List<T> items, XeroDraft Function(T, Map<String, String>) build, _Changed changed,
+      {Map<String, double> sentBefore = const {}}) async {
     final api = _api!;
     try {
       final taxTypes = await api.taxTypes();
@@ -521,7 +523,7 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       for (final d in [...already, for (final r in results) if (r.ok) r.draft]) {
         if (!badIds.contains(d.id)) totals[d.id] = (totals[d.id] ?? 0) + d.total;
       }
-      final marked = totals.isEmpty || await _markSent(table, totals);
+      final marked = totals.isEmpty || await _markSent(table, xeroSentTotals(totals, sentBefore));
       if (!mounted) return;
       final sent = results.length - refused.length;
       final total = [for (final r in results) if (r.ok) r.draft.total].fold(0.0, (s, v) => s + v);
@@ -643,9 +645,9 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
 
   /// Which of [items] to save: those not sent yet (when [newOnly]), else all.
   /// Null when the sent marks can't be read (docs/sql/xero_sent.sql not run).
-  Future<({List<T> fresh, List<T> changed, int alreadySent})?> _notSentYet<T>(
-      String table, List<T> items, String Function(T) idOf, double Function(T) totalOf, bool newOnly) async {
-    if (!newOnly) return (fresh: items, changed: <T>[], alreadySent: 0);
+  Future<({List<T> fresh, List<T> changed, int alreadySent, Map<String, double> sentBefore})?> _notSentYet<T>(
+      String table, List<T> items, String Function(T) idOf, double Function(T) totalOf, bool newOnly, {bool Function(T)? addOn}) async {
+    if (!newOnly) return (fresh: items, changed: <T>[], alreadySent: 0, sentBefore: <String, double>{});
     final sent = await (widget.loadSent ?? _loadSent)(table);
     if (sent == null) {
       if (mounted) {
@@ -656,7 +658,7 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       }
       return null;
     }
-    return xeroNotSentYet(items, idOf, totalOf, sent);
+    return xeroNotSentYet(items, idOf, totalOf, sent, addOn: addOn);
   }
 
   /// Document id -> when sent and the total, for [table]; null without the columns.

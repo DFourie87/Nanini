@@ -289,6 +289,24 @@ void main() {
     expect(xeroTotalsByDoc(items, (i) => i.$1, (i) => i.$2), {'r1': 120.15, 'r2': 50.0, 'r3': 75.0, 'r4': 10.0});
   });
 
+  test('pallets that came in after their load was sent: only the pallets go, marked sent with the load', () {
+    // (document id, invoice total, pallets?)
+    final items = [('r1', 61330.50, false), ('r1', 585.0, true), ('r2', 100.0, false), ('r2', 20.0, true), ('r3', 50.0, false), ('r3', 5.0, true)];
+    final split = xeroNotSentYet(items, (i) => i.$1, (i) => i.$2, {
+      'r1': const XeroSent('2026-11-20T08:00:00Z', 61330.50), // the load alone: its pallets came later
+      'r2': const XeroSent('2026-11-20T08:00:00Z', 120.0), // load and pallets, as sent
+      'r3': const XeroSent('2026-11-20T08:00:00Z', 52.0), // the load itself changed: by hand
+    }, addOn: (i) => i.$3);
+    expect(split.fresh, [('r1', 585.0, true)]);
+    expect(split.changed, [('r3', 50.0, false), ('r3', 5.0, true)]);
+    expect(split.alreadySent, 2);
+    expect(split.sentBefore, {'r1': 61330.50});
+    expect(xeroSentTotals({'r1': 585.0}, split.sentBefore), {'r1': 61915.50});
+    // Sent again later: the whole document as it now is.
+    final again = xeroNotSentYet(items, (i) => i.$1, (i) => i.$2, {'r1': const XeroSent('2026-11-21T08:00:00Z', 61915.50)}, addOn: (i) => i.$3);
+    expect(again.fresh.where((i) => i.$1 == 'r1'), isEmpty);
+  });
+
   testWidgets('the screen: invoices and bills only what is not in Xero yet, unless unticked', (tester) async {
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 2;

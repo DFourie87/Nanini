@@ -126,7 +126,7 @@ class PalletInvoice(AgentDocument):
 
     def __init__(self, message, pallets):
         super().__init__(message)
-        # [(document no, yyyy-MM-dd, deduction row)]
+        # [(document no, yyyy-MM-dd, deduction row, its load's delivery note or None)]
         self.pallets = pallets
 
 
@@ -1001,12 +1001,12 @@ def parse_green_network(pages):
         load = ref[:-4] if ref and ref.upper().endswith("-PAL") else None
         report = next((r for r in reports if load and r.get("reference") == load), None)
         if report is None:
-            unmatched.append((doc_no, date, row))
+            unmatched.append((doc_no, date, row, load))
         else:
             report["deductions"].append(row)
     if not reports:
         raise PalletInvoice("Don't recognise this layout (Green Network's pallet invoice, not a sale) -- skipped.", unmatched)
-    for doc_no, _, row in unmatched:
+    for doc_no, _, row, _ in unmatched:
         print(f"  (pallet invoice {doc_no} names no load in this PDF -- not added: {row['label']})", file=sys.stderr)
     return reports
 
@@ -1138,7 +1138,8 @@ def detect_and_parse(pages):
         if not reports:
             raise ParseError("Recognised this as a Wenpro-family invoice but couldn't extract any usable report.")
         return reports
-    if "GREEN NETWORK FRESH PRODUCE" in joined.upper() and "SUPP. INV" in joined.upper():
+    # Its copy says "Supp. Inv" or, since November 2026, "Supplier Invoice".
+    if "GREEN NETWORK FRESH PRODUCE" in joined.upper() and ("SUPP. INV" in joined.upper() or "SUPPLIER INVOICE" in joined.upper()):
         return parse_green_network(pages)
     # The tobacco invoice has its "Date Of Sale" (a SARS report can name
     # Universal Leaf, and "ULSA" turns up inside other words).
@@ -1330,21 +1331,29 @@ def add_missing_deductions(report):
     return save_deductions(saved_report["id"], new, start=max(int(d["ord"] or 0) for d in saved) + 1)
 
 
-def add_pallet_invoice(doc_no, date, row):
+def add_pallet_invoice(doc_no, date, row, load=None):
     """Green Network's pallet invoice on its own: added to its load -- the
-    invoice just before it (IN160835 for IN160836), the same day. Returns
-    "added", "there" (already on it) or None (its load isn't in Sales)."""
+    load with its delivery note ([load]: "261122-1" for "261122-1-PAL"),
+    else the invoice just before it (IN160835 for IN160836), the same day.
+    Returns "added", "there" (already on it) or None (its load isn't in Sales)."""
     import requests
 
+    found = []
+    if load:
+        resp = requests.get(f"{SUPABASE_URL}/rest/v1/sales_reports", headers=_auth_headers(), timeout=30,
+                            params={"delivery_note": f"eq.{load}", "agent": f"eq.{GREEN_NETWORK_AGENT}",
+                                    "report_date": f"lte.{date}", "order": "report_date.desc", "limit": "1", "select": "id"})
+        found = resp.json() if resp.status_code < 400 else []  # no delivery_note column yet: by number below
     digits = re.sub(r"\D", "", doc_no)
     if not digits:
         return None
     load_no = doc_no[: len(doc_no) - len(digits)] + str(int(digits) - 1).zfill(len(digits))
-    resp = requests.get(f"{SUPABASE_URL}/rest/v1/sales_reports", headers=_auth_headers(), timeout=30,
-                        params={"report_number": f"eq.{load_no}", "agent": f"eq.{GREEN_NETWORK_AGENT}",
-                                "report_date": f"eq.{date}", "select": "id"})
-    resp.raise_for_status()
-    found = resp.json()
+    if not found:
+        resp = requests.get(f"{SUPABASE_URL}/rest/v1/sales_reports", headers=_auth_headers(), timeout=30,
+                            params={"report_number": f"eq.{load_no}", "agent": f"eq.{GREEN_NETWORK_AGENT}",
+                                    "report_date": f"eq.{date}", "select": "id"})
+        resp.raise_for_status()
+        found = resp.json()
     if not found:
         # A Boland load: Green Network's invoice became the transport line on Boland's account sale.
         resp = requests.get(f"{SUPABASE_URL}/rest/v1/sales_deductions", headers=_auth_headers(), timeout=30,
@@ -1501,9 +1510,9 @@ def process_pdf(pdf_path, args, totals, header):
             totals["unrecognised"] += 1
             return True
         done = True
-        for doc_no, date, row in e.pallets:
+        for doc_no, date, row, load in e.pallets:
             try:
-                result = add_pallet_invoice(doc_no, date, row)
+                result = add_pallet_invoice(doc_no, date, row, load)
             except Exception as ex:  # e.g. no internet -- try again next run
                 print(f"{header}\n  Could not add pallet invoice {doc_no}: {ex}")
                 done = False

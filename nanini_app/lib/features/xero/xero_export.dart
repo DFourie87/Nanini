@@ -122,6 +122,9 @@ class XeroInvoice {
   /// False when its deductions weren't read line by line (one line instead).
   final bool deductionsByLine;
   double get total => _round(lines.fold(0.0, (s, l) => s + l.total));
+
+  /// The pallets the buyer paid for, on an invoice of their own.
+  bool get isPallets => reference.startsWith('Pallets with account sale');
 }
 
 /// The account sales as Xero invoices at nett: a line per product (gross;
@@ -433,23 +436,45 @@ class XeroSent {
 /// invoices, its pallets on their own): never sent ([fresh]), sent but with
 /// another total now ([changed] -- to fix in Xero by hand, not to send
 /// again) and how many documents were sent already, unchanged.
-({List<T> fresh, List<T> changed, int alreadySent}) xeroNotSentYet<T>(
-    List<T> items, String Function(T) idOf, double Function(T) totalOf, Map<String, XeroSent> sent) {
+///
+/// An [addOn] (its pallet invoice) that came in after its document was
+/// sent -- what was sent is exactly the rest -- is [fresh] on its own, the
+/// rest left as sent; [sentBefore] has what was sent of that document, to
+/// add when marking it sent again.
+({List<T> fresh, List<T> changed, int alreadySent, Map<String, double> sentBefore}) xeroNotSentYet<T>(
+    List<T> items, String Function(T) idOf, double Function(T) totalOf, Map<String, XeroSent> sent, {bool Function(T)? addOn}) {
   final totals = xeroTotalsByDoc(items, idOf, totalOf);
+  final cores = addOn == null ? const <String, double>{} : xeroTotalsByDoc([for (final i in items) if (!addOn(i)) i], idOf, totalOf);
+  final hasAddOn = addOn == null ? const <String>{} : {for (final i in items) if (addOn(i)) idOf(i)};
   final fresh = <T>[], changed = <T>[];
   final already = <String>{};
+  final sentBefore = <String, double>{};
   for (final i in items) {
-    final s = sent[idOf(i)];
+    final id = idOf(i);
+    final s = sent[id];
     if (s == null) {
       fresh.add(i);
-    } else if (s.total != null && (s.total! - totals[idOf(i)]!).abs() > 0.005) {
-      changed.add(i);
+    } else if (s.total == null || (s.total! - totals[id]!).abs() <= 0.005) {
+      already.add(id);
+    } else if (hasAddOn.contains(id) && (s.total! - (cores[id] ?? 0)).abs() <= 0.005) {
+      // Sent before its pallets came in: only the pallets to send.
+      if (addOn!(i)) {
+        fresh.add(i);
+        sentBefore[id] = s.total!;
+      } else {
+        already.add(id);
+      }
     } else {
-      already.add(idOf(i));
+      changed.add(i);
     }
   }
-  return (fresh: fresh, changed: changed, alreadySent: already.length);
+  return (fresh: fresh, changed: changed, alreadySent: already.length, sentBefore: sentBefore);
 }
+
+/// What to mark sent: [totals] of what was just sent, plus what was sent of
+/// those documents before ([sentBefore]).
+Map<String, double> xeroSentTotals(Map<String, double> totals, Map<String, double> sentBefore) =>
+    {for (final e in totals.entries) e.key: _round(e.value + (sentBefore[e.key] ?? 0))};
 
 /// Each document's total over its Xero invoices or bills ([idOf] its id).
 Map<String, double> xeroTotalsByDoc<T>(List<T> items, String Function(T) idOf, double Function(T) totalOf) {

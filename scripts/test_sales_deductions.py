@@ -128,8 +128,9 @@ class DeductionLinesTest(unittest.TestCase):
     def test_a_pallet_invoice_on_its_own_carries_its_pallets(self):
         with self.assertRaises(PalletInvoice) as e:
             detect_and_parse([PALLETS])
-        (doc_no, date, row), = e.exception.pallets
+        (doc_no, date, row, load), = e.exception.pallets
         self.assertEqual((doc_no, date, row["amount"], row["vat"]), ("IN160836", "2026-10-22", -1752.17, -262.83))
+        self.assertEqual(load, "26107")  # its load, by delivery note
 
     def test_shared_by_crop_like_the_commission(self):
         detail = {("peppers", "Red", "5kg", "5kg"): {"sold": 10, "value": 750.0},
