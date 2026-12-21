@@ -133,6 +133,10 @@ begin
            where p2.kind = v_kind and lower(p2.name) = lower(v_name) and d.id = new.doc_id) x
    where p.id = x.id and x.price is not null and not p.price_manual
      and (p.price_date is null or x.doc_date >= p.price_date);
+  -- A new Kalkor gypsum item gets the analysis (the function is made further down).
+  if v_supplier ilike '%kalkor%' then
+    perform agro_gypsum_analysis();
+  end if;
   return new;
 end
 $$;
@@ -172,8 +176,23 @@ update agro_products p
   ) x
  where p.id = x.id and not p.price_manual;
 
+-- Kalkor's Phokeng gypsum: its analysis (NviroTek certificate WO 192427:246298,
+-- sample Dec 2025): Ca 21.63 %, S 16.99 %, Cu 19.70 mg/kg (0.00197 %); Zn
+-- below the lab's limit (<6.25 mg/kg), so not counted. Inorganic. Only where
+-- no analysis was filled in yet.
+create or replace function agro_gypsum_analysis()
+returns void language sql security definer set search_path = public as $$
+  update agro_products
+     set elements = '{"Ca": 21.63, "S": 16.99, "Cu": 0.00197}'::jsonb,
+         organic = coalesce(organic, false)
+   where supplier ilike '%kalkor%' and (name ilike '%gyps%' or name ilike '%gips%')
+     and (elements is null or elements = '{}'::jsonb);
+$$;
+select agro_gypsum_analysis();
+
 select 'invoice items ready' as done,
        (select count(*) from agro_products where kind = 'fertilizer') as fertilizers,
        (select count(*) from agro_products where kind = 'chemical') as chemicals,
        (select count(*) from agro_products where price is not null) as with_a_price,
+       (select count(*) from agro_products where supplier ilike '%kalkor%' and elements ? 'Ca') as gypsum_with_analysis,
        (select string_agg(distinct s.name, ', ') from suppliers s where agro_kind_for_supplier(s.name) is not null) as from_suppliers;
