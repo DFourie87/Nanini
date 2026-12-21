@@ -192,6 +192,49 @@ void main() {
     expect(ProductionDocs.spray, 'REC-FV-32.02');
   });
 
+  test('A pivot drawn as a circle: 300 m radius is about 28.3 ha', () {
+    final c = circlePoints(const LatLng(-23.79, 29.44), 300);
+    expect(c, hasLength(72));
+    expect(polygonAreaHa(c), closeTo(3.14159 * 300 * 300 / 10000, 0.1));
+    expect(pointInPolygon(const LatLng(-23.79, 29.44), c), isTrue);
+  });
+
+  testWidgets('Drawing a pivot: tap the centre, type the radius, save the circle', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    List<LatLng>? saved;
+    await tester.pumpWidget(MaterialApp(
+      theme: NaniniTheme.light,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async => saved = await Navigator.of(context).push<List<LatLng>>(
+                MaterialPageRoute(builder: (_) => const BlockDrawPage(name: 'Pivot 1', kind: 'field', tiles: false, centre: LatLng(-23.79, 29.44)))),
+            child: const Text('draw'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('draw'));
+    await tester.pumpAndSettle();
+    // Satellite only: no Map / Satellite switch.
+    expect(find.text('Satellite'), findsNothing);
+    await tester.tap(find.text('Circle (pivot)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap the centre of the pivot.'), findsOneWidget);
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('draw_radius')), '300');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Radius 300 m'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('draw_save')));
+    await tester.pumpAndSettle();
+    expect(saved, hasLength(72));
+    expect(polygonAreaHa(saved!), closeTo(28.27, 0.2));
+  });
+
   test('Each farm\'s map opens on the farm (when its point is known)', () {
     expect(farmPoint('Limpopodraai'), const LatLng(-23.355041661264437, 27.578083324438964));
     expect(farmPoint('Farm Limpopodraai - Stockpoort'), isNotNull);

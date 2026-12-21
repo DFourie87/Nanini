@@ -383,6 +383,17 @@ class AppProduct {
       };
 }
 
+/// A circle (a pivot) as an outline: [n] points [radiusM] metres round
+/// [centre] -- so its area and "which block was tapped" work like any other.
+List<LatLng> circlePoints(LatLng centre, double radiusM, {int n = 72}) {
+  final dLat = radiusM / 111320;
+  final dLng = radiusM / (111320 * math.cos(centre.latitude * math.pi / 180));
+  return [
+    for (var i = 0; i < n; i++)
+      LatLng(centre.latitude + dLat * math.sin(2 * math.pi * i / n), centre.longitude + dLng * math.cos(2 * math.pi * i / n)),
+  ];
+}
+
 /// Only Doornbult is GLOBALG.A.P. registered: only its records and prints
 /// refer to GLOBALG.A.P.
 bool isGlobalGapFarm(String? farmName) => (farmName ?? '').toLowerCase().contains('doornbult');
