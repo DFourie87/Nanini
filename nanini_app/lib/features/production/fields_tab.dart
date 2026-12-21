@@ -590,11 +590,12 @@ Future<bool> harvestAllowed(BuildContext context, ProductionData data, String bl
   final products = data.productsById;
   final (a, from) = open.first;
   final what = [for (final l in a.products) products[l.productId]?.name ?? '?'].join(', ');
+  final farm = data.farms.where((f) => f.id == data.block(blockId)?.farmId).firstOrNull?.name;
   return confirmDialog(
     context,
     title: 'Inside the withholding period',
     message: '$what was sprayed on ${fmtDateDisplay(a.date)}: no harvest before ${fmtDateDisplay(from)}.\n\n'
-        'Harvesting on ${fmtDateDisplay(day)} breaks the withholding period (GLOBALG.A.P.). Save it anyway?',
+        'Harvesting on ${fmtDateDisplay(day)} breaks the withholding period${isGlobalGapFarm(farm) ? ' (GLOBALG.A.P.)' : ''}. Save it anyway?',
     confirmLabel: 'Save anyway',
     danger: true,
   );

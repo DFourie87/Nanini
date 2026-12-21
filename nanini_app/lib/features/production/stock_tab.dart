@@ -67,7 +67,7 @@ class _StockTabState extends State<StockTab> {
           ),
           OutlinedButton.icon(
             key: const Key('stock_products'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: widget.farmName))),
             icon: const Icon(Icons.inventory_2_outlined),
             label: Text(kind == 'chemical' ? 'Chemicals' : 'Fertilizers'),
           ),
@@ -422,9 +422,12 @@ class _MoveFormState extends State<_MoveForm> {
 
 /// The chemicals or fertilizers (every farm uses the same list).
 class ProductsPage extends StatelessWidget {
-  const ProductsPage({super.key, required this.data, required this.kind});
+  const ProductsPage({super.key, required this.data, required this.kind, required this.farmName});
   final ProductionData data;
   final String kind;
+
+  /// The farm the approved list is printed for.
+  final String farmName;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: data,
@@ -438,7 +441,7 @@ class ProductsPage extends StatelessWidget {
                   IconButton(
                     tooltip: 'Print the approved chemicals list',
                     icon: const Icon(Icons.print_outlined),
-                    onPressed: () => runOnce('production.approved_pdf', () => showPdfPreview(context, () => buildApprovedChemicals(data: data), landscape: true, title: 'Approved chemicals')),
+                    onPressed: () => runOnce('production.approved_pdf', () => showPdfPreview(context, () => buildApprovedChemicals(data: data, farmName: farmName), landscape: true, title: 'Approved chemicals -- $farmName')),
                   ),
               ],
             ),

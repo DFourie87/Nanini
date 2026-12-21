@@ -52,7 +52,7 @@ pw.Widget _head(String s) => pw.Container(
 
 /// The document control box: logo, company, document no., GLOBALG.A.P.
 /// version, revision, document name, authorised by / date.
-pw.Widget _docBox(pw.MemoryImage logo, {required String docNo, required String name}) {
+pw.Widget _docBox(pw.MemoryImage logo, {required String docNo, required String name, required bool globalGap}) {
   pw.Widget lbl(String s) => pw.Container(color: _shade, padding: const pw.EdgeInsets.all(4), child: _t(s, bold: true));
   pw.Widget val(String s, {bool bold = false}) => pw.Container(padding: const pw.EdgeInsets.all(4), alignment: pw.Alignment.center, child: _t(s, bold: bold));
   final border = pw.TableBorder.all(color: _muted, width: 0.5);
@@ -71,7 +71,8 @@ pw.Widget _docBox(pw.MemoryImage logo, {required String docNo, required String n
         ),
         pw.Table(border: pw.TableBorder.symmetric(inside: pw.BorderSide(color: _muted, width: 0.5)), columnWidths: const {0: pw.FlexColumnWidth(1.3), 1: pw.FlexColumnWidth(1)}, children: [
           pw.TableRow(children: [lbl('Document No:'), val(docNo, bold: true)]),
-          pw.TableRow(children: [lbl('GLOBALG.A.P. VERSION'), val(ProductionDocs.version, bold: true)]),
+          // Only on a GLOBALG.A.P. registered farm's records (Doornbult).
+          if (globalGap) pw.TableRow(children: [lbl('GLOBALG.A.P. VERSION'), val(ProductionDocs.version, bold: true)]),
           pw.TableRow(children: [lbl('Revision No:'), val(ProductionDocs.revision)]),
           pw.TableRow(children: [lbl('Revision Date:'), val('')]),
         ]),
@@ -206,7 +207,7 @@ Future<pw.Document> buildSprayRegister({required ProductionData data, required S
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(22),
       header: (ctx) => pw.Column(children: [
-        _docBox(logo, docNo: ProductionDocs.spray, name: 'CHEMICAL SPRAYING RECORD'),
+        _docBox(logo, docNo: ProductionDocs.spray, name: 'CHEMICAL SPRAYING RECORD', globalGap: isGlobalGapFarm(farmName)),
         _subject([('CROP', planting?.label ?? (block == null ? '' : 'No crop')), ('BLOCK / ORCHARD NUMBER', block?.name ?? '')], right: _period(from, to)),
       ]),
       footer: (ctx) => _pageFoot(ctx, farmName, legend()),
@@ -334,7 +335,7 @@ Future<pw.Document> buildFertilizerRegister({required ProductionData data, requi
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(22),
       header: (ctx) => pw.Column(children: [
-        _docBox(logo, docNo: ProductionDocs.fertilizer, name: 'FERTILIZER APPLICATION RECORD'),
+        _docBox(logo, docNo: ProductionDocs.fertilizer, name: 'FERTILIZER APPLICATION RECORD', globalGap: isGlobalGapFarm(farmName)),
         _subject([('CROP TYPE', planting?.label ?? (block == null ? '' : 'No crop')), ('BLOCK/FIELD/GREENHOUSE/ORCHARD NUMBER', block?.name ?? '')], right: _period(from, to)),
       ]),
       footer: (ctx) => _pageFoot(ctx, farmName, pw.Align(alignment: pw.Alignment.centerLeft, child: _signBox('Reviewed by:'))),
@@ -383,7 +384,7 @@ Future<pw.Document> buildStockSheet({
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(22),
       header: (ctx) => pw.Column(children: [
-        _docBox(logo, docNo: chem ? '' : ProductionDocs.fertilizerStock, name: docName),
+        _docBox(logo, docNo: chem ? '' : ProductionDocs.fertilizerStock, name: docName, globalGap: isGlobalGapFarm(farmName)),
         _subject([('PRODUCT', p == null ? '' : '${p.name} ($unit)'), ('STORE', '$farmName ${chem ? 'chemical' : 'fertilizer'} shed')], right: _period(from, to)),
       ]),
       footer: (ctx) => _pageFoot(ctx, farmName, null),
@@ -429,7 +430,7 @@ pw.TableRow _stockRow(StockLine l, String unit) {
 /// The list of chemicals approved for use (GLOBALG.A.P. v6): trade name,
 /// active ingredient, registration no., the crops it is registered for,
 /// withholding and re-entry periods.
-Future<pw.Document> buildApprovedChemicals({required ProductionData data}) async {
+Future<pw.Document> buildApprovedChemicals({required ProductionData data, required String farmName}) async {
   final doc = pw.Document();
   final logo = await _logo();
   final list = data.products.where((p) => p.isChemical && p.active).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -437,8 +438,8 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data}) async
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4.landscape,
     margin: const pw.EdgeInsets.all(22),
-    header: (ctx) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 8), child: _docBox(logo, docNo: '', name: 'APPROVED CHEMICALS LIST')),
-    footer: (ctx) => _pageFoot(ctx, 'Nanini', pw.Align(alignment: pw.Alignment.centerLeft, child: _signBox('Reviewed by:'))),
+    header: (ctx) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 8), child: _docBox(logo, docNo: '', name: 'APPROVED CHEMICALS LIST', globalGap: isGlobalGapFarm(farmName))),
+    footer: (ctx) => _pageFoot(ctx, farmName, pw.Align(alignment: pw.Alignment.centerLeft, child: _signBox('Reviewed by:'))),
     build: (ctx) => [
       if (list.isEmpty)
         _empty('No chemicals on the list yet.')

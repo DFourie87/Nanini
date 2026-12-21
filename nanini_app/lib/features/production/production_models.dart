@@ -383,6 +383,10 @@ class AppProduct {
       };
 }
 
+/// Only Doornbult is GLOBALG.A.P. registered: only its records and prints
+/// refer to GLOBALG.A.P.
+bool isGlobalGapFarm(String? farmName) => (farmName ?? '').toLowerCase().contains('doornbult');
+
 /// A spray or fertilizer application on a block -- the GLOBALG.A.P. record.
 class AgroApplication {
   AgroApplication({

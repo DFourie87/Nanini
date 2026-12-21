@@ -185,10 +185,21 @@ void main() {
     // A sheet per product that had stock: Testacide and LAN.
     expect(await save('chem_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'chemical', from: '2026-12-01', to: '2026-12-31')), 1);
     expect(await save('fert_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'fertilizer', from: '2026-11-01', to: '2026-12-31')), 2);
-    expect(await save('approved', buildApprovedChemicals(data: data)), 1);
+    expect(await save('approved', buildApprovedChemicals(data: data, farmName: 'Testfarm')), 1);
     // Nothing in the period: still one sheet, saying so.
     expect(await save('none', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2025-01-01', to: '2025-01-31')), 1);
     expect(ProductionDocs.spray, 'REC-FV-32.02');
+  });
+
+  test('Only Doornbult is GLOBALG.A.P. registered', () async {
+    expect(isGlobalGapFarm('Doornbult'), isTrue);
+    expect(isGlobalGapFarm('Haaskraal'), isFalse);
+    expect(isGlobalGapFarm('Limpopodraai'), isFalse);
+    final out = Platform.environment['PRODUCTION_OUT'];
+    for (final farm in ['Doornbult', 'Haaskraal']) {
+      final bytes = await (await buildSprayRegister(data: _data(apps: [_spray()]), farmId: 'f1', farmName: farm, from: '2026-12-01', to: '2026-12-31')).save();
+      if (out != null) File('$out/spray_$farm.pdf').writeAsBytesSync(bytes);
+    }
   });
 
   Future<void> pumpHub(WidgetTester tester, Widget child) async {
