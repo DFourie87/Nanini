@@ -37,7 +37,7 @@ $$;
 
 -- The product name from an invoice line ("POTASSIUM SULPHATE GRAN 50KG
 -- Factored Goods" -> "POTASSIUM SULPHATE GRAN 50KG"), or null: not a product
--- (discount, transport, delivery...).
+-- (discount, transport, delivery, interest...).
 create or replace function agro_item_name(p_description text)
 returns text language plpgsql immutable as $$
 declare
@@ -46,6 +46,7 @@ begin
   n := btrim(regexp_replace(n, '\s*Factored Goods\s*$', '', 'i'));
   if n !~ '[A-Za-z]{2}' then return null; end if;
   if n ~* '(discount|korting|transport|vervoer|delivery|aflewering|freight|rounding|surcharge|handling)' then return null; end if;
+  if n ~* '\m(interest|rente)\M' then return null; end if;
   return n;
 end
 $$;
@@ -136,6 +137,10 @@ begin
   -- A new Kalkor gypsum item gets the analysis (the function is made further down).
   if v_supplier ilike '%kalkor%' then
     perform agro_gypsum_analysis();
+  end if;
+  -- A new Omnia item gets its default analysis (made further down).
+  if v_supplier ilike '%omnia%' then
+    perform agro_omnia_analysis();
   end if;
   return new;
 end
@@ -273,9 +278,67 @@ update agro_products p
  where p.kind = src.kind and p.id <> src.id and agro_base_name(p.name) = agro_base_name(src.name)
    and not agro_has_analysis(p);
 
+-- Omnia's fertilizers: their default analysis (elemental %), from the
+-- "Fertiliser summary" sheet (Greensulf confirmed; the others typical or
+-- provisional until checked against the labels). Maxi-Phos (36) is unknown,
+-- so left empty. A blend named by its grade, "1:0:1(36)" or
+-- "2:3:4(30)+0,50%Zn", gets N:P:K in that ratio adding up to the total in
+-- brackets, plus the Zn named. Only where no analysis was filled in yet; one
+-- typed in Production > Stock > Fertilizers is never changed.
+create or replace function agro_omnia_grade(p_name text)
+returns jsonb language plpgsql immutable as $$
+declare
+  n text := lower(coalesce(p_name, ''));
+  m text[];
+  r1 numeric; r2 numeric; r3 numeric; tot numeric;
+  zn text[];
+  el jsonb := '{}'::jsonb;
+begin
+  m := regexp_match(n, '(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*\)');
+  if m is not null then
+    r1 := replace(m[1], ',', '.')::numeric; r2 := replace(m[2], ',', '.')::numeric;
+    r3 := replace(m[3], ',', '.')::numeric; tot := replace(m[4], ',', '.')::numeric;
+    if r1 + r2 + r3 = 0 then return null; end if;
+    zn := regexp_match(n, '\+\s*(\d+(?:[.,]\d+)?)\s*%\s*zn');
+    if zn is not null then
+      el := jsonb_build_object('Zn', replace(zn[1], ',', '.')::numeric);
+    end if;
+    return jsonb_build_object('n', round(tot * r1 / (r1 + r2 + r3), 2), 'p', round(tot * r2 / (r1 + r2 + r3), 2),
+                              'k', round(tot * r3 / (r1 + r2 + r3), 2), 'el', el);
+  end if;
+  return case
+    when n ~ 'greensulf'                                  then '{"n": 26, "p": 0, "k": 0, "el": {"Ca": 5, "S": 4}}'
+    when n ~ '(ammonium sulphate|amso4)'                  then '{"n": 21, "p": 0, "k": 0, "el": {"S": 24}}'
+    when n ~ '^\s*map\s*\(\s*39\s*\)'                     then '{"n": 12, "p": 27, "k": 0, "el": {}}'
+    when n ~ '(mg|magnesium) sulphate'                    then '{"n": 0, "p": 0, "k": 0, "el": {"Mg": 10, "S": 13}}'
+    when n ~ '(mg|magnesium) nitrate'                     then '{"n": 11, "p": 0, "k": 0, "el": {"Mg": 9.5}}'
+    when n ~ 'omni\s*-?\s*k\M'                            then '{"n": 13.7, "p": 0, "k": 38, "el": {}}'
+    when n ~ 'omni\s*-?\s*cal'                            then '{"n": 15.5, "p": 0, "k": 0, "el": {"Ca": 19.6}}'
+    when n ~ 'potassium sulphate'                         then '{"n": 0, "p": 0, "k": 44, "el": {"S": 18}}'
+  end;
+end
+$$;
+
+create or replace function agro_omnia_analysis()
+returns void language sql security definer set search_path = public as $$
+  update agro_products p
+     set n_pct = (g->>'n')::numeric, p_pct = (g->>'p')::numeric, k_pct = (g->>'k')::numeric,
+         elements = case when g->'el' = '{}'::jsonb then null else g->'el' end
+    from (select id, agro_omnia_grade(name) as g from agro_products
+           where kind = 'fertilizer' and supplier ilike '%omnia%') x
+   where p.id = x.id and x.g is not null and not agro_has_analysis(p);
+$$;
+select agro_omnia_analysis();
+
+-- An Omnia "Interest" line taken in as a product before: switched off.
+update agro_products set active = false
+ where supplier is not null and active and name ~* '\m(interest|rente)\M';
+
 select 'invoice items ready' as done,
        (select count(*) from agro_products where kind = 'fertilizer') as fertilizers,
        (select count(*) from agro_products where kind = 'chemical') as chemicals,
        (select count(*) from agro_products where price is not null) as with_a_price,
        (select count(*) from agro_products where supplier ilike '%kalkor%' and elements ? 'Ca') as gypsum_with_analysis,
+       (select count(*) from agro_products a where a.supplier ilike '%omnia%' and agro_has_analysis(a)) as omnia_with_analysis,
+       (select count(*) from agro_products a where a.supplier ilike '%omnia%' and a.active and not agro_has_analysis(a)) as omnia_without,
        (select string_agg(distinct s.name, ', ') from suppliers s where agro_kind_for_supplier(s.name) is not null) as from_suppliers;
