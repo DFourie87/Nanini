@@ -210,6 +210,7 @@ class AgroProduct {
     this.priceDate,
     this.priceSource,
     this.priceManual = false,
+    this.inShed = true,
   });
   final String id;
 
@@ -261,6 +262,10 @@ class AgroProduct {
   final String? priceSource;
   final bool priceManual;
 
+  /// Kept in the shed (stock and counts); false: goes straight onto the
+  /// lands (Kalkor's gypsum, delivered in bulk).
+  final bool inShed;
+
   /// A chemical that also feeds the plant (a foliar fertilizer, e.g. from
   /// Laeveld): sprayed and kept in the chemical shed, its elements count.
   bool get isFoliarFeed => isChemical && allElements.isNotEmpty;
@@ -305,6 +310,7 @@ class AgroProduct {
         priceDate: j['price_date'] as String?,
         priceSource: j['price_source'] as String?,
         priceManual: j['price_manual'] as bool? ?? false,
+        inShed: j['in_shed'] as bool? ?? true,
       );
 
   Map<String, dynamic> toRow() => {
@@ -329,6 +335,7 @@ class AgroProduct {
         'price_date': priceDate,
         'price_source': priceSource,
         'price_manual': priceManual,
+        'in_shed': inShed,
       };
 }
 
@@ -782,7 +789,7 @@ class ShedStock {
 /// Every product of [kind] in [farmId]'s shed that has had stock or use.
 List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products, List<StockMove> moves, List<AgroApplication> apps) {
   final out = <ShedStock>[];
-  for (final p in products.where((p) => p.kind == kind)) {
+  for (final p in products.where((p) => p.kind == kind && p.inShed)) {
     final card = stockCard(farmId, p.id, moves, apps);
     if (card.isEmpty && !p.active) continue;
     final countAt = card.lastIndexWhere((l) => l.counted != null);

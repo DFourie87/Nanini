@@ -387,7 +387,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
     final q = parseNum(l.qty.text);
     final rate = p == null || q == null ? null : applicationRate(q, p.unit, area: area);
     final per100 = p == null || q == null || !spray ? null : applicationRate(q, p.unit, waterL: parseNum(water.text), perWater: true);
-    final stock = p == null ? null : _bookStock(p.id);
+    final stock = p == null || !p.inShed ? null : _bookStock(p.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Wrap(

@@ -1,6 +1,7 @@
 -- Production: the fertilizers and chemicals to pick from (shed and
 -- applications) come from the suppliers' invoices, and stay up to date:
 --   Omnia                          -> fertilizers
+--   Kalkor (gypsum)                -> fertilizers, not kept in the shed
 --   Novon, Laeveld, AECI (Nulandis) -> chemicals
 -- Every item on their invoices (supplier_doc_lines, read from the PDFs by
 -- scripts/fetch_supplier_docs.py) becomes a product, once; a new item on a
@@ -21,12 +22,15 @@ alter table agro_products add column if not exists price numeric;
 alter table agro_products add column if not exists price_date date;
 alter table agro_products add column if not exists price_source text;
 alter table agro_products add column if not exists price_manual boolean not null default false;
+-- Kept in the shed (stock and counts), or not: Kalkor's gypsum goes
+-- straight onto the lands.
+alter table agro_products add column if not exists in_shed boolean not null default true;
 
 -- The kind of product a supplier's invoices hold, or null: not one of them.
 create or replace function agro_kind_for_supplier(p_supplier text)
 returns text language sql immutable as $$
   select case
-    when p_supplier ilike '%omnia%' then 'fertilizer'
+    when p_supplier ilike '%omnia%' or p_supplier ilike '%kalkor%' then 'fertilizer'
     when p_supplier ilike '%novon%' or p_supplier ilike '%laeveld%' or p_supplier ilike '%aeci%' or p_supplier ilike '%nulandis%' then 'chemical'
   end
 $$;
@@ -44,6 +48,12 @@ begin
   if n ~* '(discount|korting|transport|vervoer|delivery|aflewering|freight|rounding|surcharge|handling)' then return null; end if;
   return n;
 end
+$$;
+
+-- Kept in the shed: everything but Kalkor's (gypsum, delivered in bulk).
+create or replace function agro_supplier_in_shed(p_supplier text)
+returns boolean language sql immutable as $$
+  select not coalesce(p_supplier ilike '%kalkor%', false)
 $$;
 
 -- Litres or kg: fertilizers by the kg; a chemical by the kg when its name
@@ -76,8 +86,8 @@ begin
 end
 $$;
 
--- The price per L / kg (excl. VAT) of an invoice line: Omnia invoices by
--- the ton (TN), so per kg = amount / (tons x 1000); the others per pack, so
+-- The price per L / kg (excl. VAT) of an invoice line: Omnia and Kalkor
+-- invoice by the ton, so per kg = amount / (tons x 1000); the others per pack, so
 -- amount / (packs x the pack size in the name). Null: can't tell.
 create or replace function agro_line_price(p_supplier text, p_name text, p_unit text, p_qty numeric, p_excl numeric)
 returns numeric language plpgsql immutable as $$
@@ -85,7 +95,7 @@ declare
   pack numeric;
 begin
   if coalesce(p_qty, 0) <= 0 or coalesce(p_excl, 0) <= 0 then return null; end if;
-  if p_supplier ilike '%omnia%' and p_unit = 'kg' then
+  if (p_supplier ilike '%omnia%' or p_supplier ilike '%kalkor%') and p_unit = 'kg' then
     return round(p_excl / (p_qty * 1000), 4);
   end if;
   pack := agro_pack_size(p_name, p_unit);
@@ -112,8 +122,8 @@ begin
   if v_kind is null or v_name is null then
     return new;
   end if;
-  insert into agro_products (kind, name, unit, supplier)
-  select v_kind, v_name, agro_item_unit(v_kind, v_name), v_supplier
+  insert into agro_products (kind, name, unit, supplier, in_shed)
+  select v_kind, v_name, agro_item_unit(v_kind, v_name), v_supplier, agro_supplier_in_shed(v_supplier)
    where not exists (select 1 from agro_products p where p.kind = v_kind and lower(p.name) = lower(v_name));
   update agro_products p
      set price = x.price, price_date = x.doc_date, price_source = x.source
@@ -133,8 +143,8 @@ create trigger agro_products_from_invoice_line
   for each row execute function agro_products_from_invoice_line();
 
 -- The items on the invoices already in.
-insert into agro_products (kind, name, unit, supplier)
-select x.kind, x.name, agro_item_unit(x.kind, x.name), x.supplier
+insert into agro_products (kind, name, unit, supplier, in_shed)
+select x.kind, x.name, agro_item_unit(x.kind, x.name), x.supplier, agro_supplier_in_shed(x.supplier)
   from (
     select distinct on (agro_kind_for_supplier(s.name), lower(agro_item_name(l.description)))
            agro_kind_for_supplier(s.name) as kind, agro_item_name(l.description) as name, s.name as supplier

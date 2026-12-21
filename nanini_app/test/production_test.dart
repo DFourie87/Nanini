@@ -227,6 +227,19 @@ void main() {
     expect(find.text('Zn'), findsNothing);
   });
 
+  test('Gypsum (Kalkor) is a fertilizer but not in the shed: no stock for it', () {
+    final gypsum = AgroProduct(id: 'gy', kind: 'fertilizer', name: 'Phokeng Gips / Gypsum Bulk', unit: 'kg', inShed: false, price: 0.395);
+    final moves = [StockMove(id: 'm', farmId: 'f1', productId: 'fz1', date: '2026-12-01', kind: 'received', quantity: 100)];
+    final shed = shedStock('f1', 'fertilizer', [..._products, gypsum], moves, const []);
+    expect(shed.map((s) => s.product.id), isNot(contains('gy')));
+    expect(AgroProduct.fromJson({'id': 'gy', 'kind': 'fertilizer', 'name': 'x', 'in_shed': false}).inShed, isFalse);
+    expect(applicationCost(_fert('g', '2026-12-01', [('gy', 34600)]), {'gy': gypsum}).total, closeTo(13667, 0.01));
+    // Its Ca and S (from its analysis) count in the elements applied, though it isn't in the shed.
+    final analysed = AgroProduct(id: 'gy', kind: 'fertilizer', name: 'Gypsum', unit: 'kg', inShed: false, elements: {'Ca': 20, 'S': 15});
+    final kg = elementsKg(feedingApplications([_fert('g', '2026-12-01', [('gy', 1000)])], {'gy': analysed}), {'gy': analysed});
+    expect(kg, {'Ca': 200, 'S': 150});
+  });
+
   test('Price of an application: the amounts applied at the products\' prices; foliar feeds count as fertilizer', () {
     final priced = {
       for (final p in [

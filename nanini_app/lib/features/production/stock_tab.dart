@@ -284,7 +284,7 @@ class _MoveFormState extends State<_MoveForm> {
 
   @override
   Widget build(BuildContext context) {
-    final products = widget.data.products.where((p) => p.kind == widget.productKind && (p.active || p.id == productId)).toList();
+    final products = widget.data.products.where((p) => p.kind == widget.productKind && p.inShed && (p.active || p.id == productId)).toList();
     final p = widget.data.productsById[productId];
     final title = switch (widget.kind) { 'received' => 'Stock received', 'count' => 'Stock count', _ => 'Thrown away / returned' };
     final book = p == null
@@ -469,6 +469,7 @@ class ProductsPage extends StatelessWidget {
                       'per ${p.unit}',
                       if (p.price != null) '${fmtRCents(p.price)}/${p.unit}',
                       if (p.isFoliarFeed) 'foliar fertilizer',
+                      if (!p.inShed) 'not kept in the shed',
                       if ((p.supplier ?? '').isNotEmpty) 'from ${p.supplier} invoices',
                       if (!p.active) 'not used any more',
                     ].join(' · ')),
@@ -509,6 +510,7 @@ class _ProductFormState extends State<_ProductForm> {
   late bool? organic = widget.existing?.organic;
   late final price = TextEditingController(text: widget.existing?.price == null ? '' : widget.existing!.price!.toStringAsFixed(2));
   late bool foliar = widget.existing?.isFoliarFeed ?? false;
+  late bool inShed = widget.existing?.inShed ?? true;
   late final other = {for (final e in AgroProduct.otherElements) e: TextEditingController(text: _pct(widget.existing?.elements[e]))};
   static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
   late String unit = widget.existing?.unit ?? (widget.kind == 'fertilizer' ? 'kg' : 'L');
@@ -618,6 +620,15 @@ class _ProductFormState extends State<_ProductForm> {
               ],
               const SizedBox(height: 12),
               TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
+              if (!chem)
+                SwitchListTile(
+                  key: const Key('product_in_shed'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Kept in the shed'),
+                  subtitle: const Text('Off: goes straight onto the lands (e.g. Kalkor gypsum) -- no stock or counts.'),
+                  value: inShed,
+                  onChanged: (v) => setState(() => inShed = v),
+                ),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Still used'), value: active, onChanged: (v) => setState(() => active = v)),
             ]),
           ),
@@ -655,6 +666,7 @@ class _ProductFormState extends State<_ProductForm> {
                         priceDate: priceChanged ? todayStr() : e?.priceDate,
                         priceSource: priceChanged ? null : e?.priceSource,
                         priceManual: priceChanged || (e?.priceManual ?? false),
+                        inShed: chem || inShed,
                         organic: chem && !foliar ? null : organic,
                         nPct: chem && !foliar ? null : parseNum(nPct.text),
                         pPct: chem && !foliar ? null : parseNum(pPct.text),
