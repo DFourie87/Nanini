@@ -394,6 +394,19 @@ List<String> captureDetailLines(CaptureEntry e) {
         'remove' => ['${p['employee_name']} has left -- approving removes them from Employees > List'],
         _ => ['Change for ${p['employee_name']}', ...fields],
       };
+    case CaptureModule.spray:
+    case CaptureModule.fertilizer:
+      const wear = ['Goggles', 'Protective clothing', 'Respiratory mask', 'Dust mask', 'Gloves', 'Boots'];
+      final worn = [for (final n in (p['safety_wear'] as String? ?? '').split(',')) ?int.tryParse(n.trim())].where((n) => n >= 1 && n <= wear.length);
+      return [
+        '${e.module == CaptureModule.spray ? 'Spray' : 'Fertilizer'} on ${p['block_name'] ?? 'block'}${(p['crop'] as String? ?? '').isEmpty ? '' : ' (${p['crop']})'} on $date',
+        for (final l in ((p['products'] as List?) ?? const []).cast<Map>()) '${l['product_name']}: ${_num(l['quantity'] as num?)} ${l['unit'] ?? ''}',
+        if ((p['target'] as String? ?? '').isNotEmpty) 'For: ${p['target']}',
+        if (p['method'] != null) 'How: ${p['method']}',
+        if (p['water_l'] != null) 'Water: ${_num(p['water_l'] as num?)} L',
+        if (worn.isNotEmpty) 'Safety wear: ${worn.map((n) => wear[n - 1]).join(', ')}',
+        if (p['employee_name'] != null) 'Applied by: ${p['employee_name']}',
+      ];
     default:
       return [e.summary];
   }

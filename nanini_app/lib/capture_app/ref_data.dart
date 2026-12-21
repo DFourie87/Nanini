@@ -142,6 +142,42 @@ class RefMove {
       {'employee_id': employeeId, 'employee_name': employeeName, 'farm_id': farmId, 'from_farm_name': fromFarm, 'date': date};
 }
 
+/// Production: a field, block or nethouse, with what is planted in it now.
+class RefBlock {
+  const RefBlock({required this.id, required this.name, this.farmId, this.kind = 'field', this.areaHa, this.crop, this.plantingId});
+  final String id;
+  final String name;
+  final String? farmId;
+  final String kind;
+  final double? areaHa;
+  final String? crop;
+  final String? plantingId;
+
+  factory RefBlock.fromJson(Map<String, dynamic> j) => RefBlock(
+        id: j['id'] as String,
+        name: j['name'] as String? ?? '',
+        farmId: j['farm_id'] as String?,
+        kind: j['kind'] as String? ?? 'field',
+        areaHa: (j['area_ha'] as num?)?.toDouble(),
+        crop: j['crop'] as String?,
+        plantingId: j['planting_id'] as String?,
+      );
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'farm_id': farmId, 'kind': kind, 'area_ha': areaHa, 'crop': crop, 'planting_id': plantingId};
+}
+
+/// Production: a chemical or fertilizer ('chemical' / 'fertilizer'), in L or kg.
+class RefAgroProduct {
+  const RefAgroProduct({required this.id, required this.name, required this.kind, this.unit = 'L'});
+  final String id;
+  final String name;
+  final String kind;
+  final String unit;
+
+  factory RefAgroProduct.fromJson(Map<String, dynamic> j) =>
+      RefAgroProduct(id: j['id'] as String, name: j['name'] as String? ?? '', kind: j['kind'] as String? ?? 'chemical', unit: j['unit'] as String? ?? 'L');
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'unit': unit};
+}
+
 class RefData {
   RefData({
     required this.farms,
@@ -157,6 +193,8 @@ class RefData {
     this.clocked = const {},
     this.clockedFarms = const {},
     this.members = const [],
+    this.blocks = const [],
+    this.agroProducts = const [],
   });
   factory RefData.empty() => RefData(farms: [], people: [], groups: [], tanks: [], vehicles: [], activities: [], shopItems: []);
 
@@ -170,6 +208,11 @@ class RefData {
 
   /// The Suppliers task: the suppliers to pick from (only on phones that have it).
   final List<RefItem> suppliers;
+
+  /// The Spray & fertilizer task: the fields / blocks / nethouses and the
+  /// chemicals and fertilizers (only on phones that have it).
+  final List<RefBlock> blocks;
+  final List<RefAgroProduct> agroProducts;
 
   /// Members of Nanini 121 CC: names only -- on every farm's "Who filled the
   /// diesel?" list. Never in [people] (hours, pay, tuck shop).
@@ -226,6 +269,8 @@ class RefData {
       activities: list('activities', RefItem.fromJson),
       shopItems: list('shop_items', RefShopItem.fromJson),
       suppliers: list('suppliers', RefItem.fromJson),
+      blocks: [for (final b in ((j['production'] as Map?)?['blocks'] as List?) ?? const []) RefBlock.fromJson((b as Map).cast<String, dynamic>())],
+      agroProducts: [for (final b in ((j['production'] as Map?)?['products'] as List?) ?? const []) RefAgroProduct.fromJson((b as Map).cast<String, dynamic>())],
       payJson: (j['pay'] as Map?)?.cast<String, dynamic>(),
       moved: list('moved', RefMove.fromJson),
       clocked: {
@@ -249,6 +294,8 @@ class RefData {
         'activities': activities.map((e) => e.toJson()).toList(),
         'shop_items': shopItems.map((e) => e.toJson()).toList(),
         'suppliers': suppliers.map((e) => e.toJson()).toList(),
+        if (blocks.isNotEmpty || agroProducts.isNotEmpty)
+          'production': {'blocks': blocks.map((e) => e.toJson()).toList(), 'products': agroProducts.map((e) => e.toJson()).toList()},
         'moved': moved.map((e) => e.toJson()).toList(),
         'clocked': [
           for (final e in clocked.entries)

@@ -2,6 +2,7 @@ import '../../core/formatters.dart';
 import '../../core/supabase_client.dart';
 import '../delivery/delivery_models.dart';
 import '../delivery/delivery_repository.dart';
+import '../production/production_repository.dart';
 import '../diesel/diesel_models.dart';
 import '../diesel/diesel_repository.dart';
 import '../employees/employees_models.dart';
@@ -126,6 +127,12 @@ class CaptureRepository {
       case CaptureModule.cashSlip:
         if (cashSlip == null) throw StateError('Check the slip and put it against an account first.');
         await applyCashSlipCapture(entry, cashSlip);
+      case CaptureModule.spray:
+      case CaptureModule.fertilizer:
+        final prod = ProductionRepository();
+        final app = applicationFromCapture(entry,
+            blocks: await prod.watchBlocks().first, plantings: await prod.watchPlantings().first, products: await prod.watchProducts().first);
+        await prod.saveApplication(app);
       case CaptureModule.dieselUsage:
         final vehicles = await DieselRepository().watchVehicles().first;
         final activities = await DieselRepository().watchActivities().first;

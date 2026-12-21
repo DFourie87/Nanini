@@ -18,6 +18,7 @@ const kAppModules = <AppModule>[
   AppModule('buffalo', 'Buffalo'),
   AppModule('hunting', 'Hunting'),
   AppModule('suppliers', 'Suppliers'),
+  AppModule('production', 'Production'),
 ];
 
 /// Admin rights an admin can give (or take away from) a staff account, one

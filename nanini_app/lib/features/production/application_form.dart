@@ -1,0 +1,442 @@
+import 'package:flutter/material.dart';
+
+import '../../core/formatters.dart';
+import '../../core/widgets/date_pick.dart';
+import '../../core/widgets/dialog_error.dart';
+import '../../core/widgets/nanini_app_bar.dart';
+import '../../theme/nanini_theme.dart';
+import 'production_data.dart';
+import 'production_models.dart';
+
+/// Records a spray or fertilizer application (new, or [existing] to change)
+/// with everything GLOBALG.A.P. asks for. Returns true when saved.
+Future<bool?> showApplicationForm(BuildContext context, ProductionData data,
+        {required String kind, required String farmId, String? blockId, AgroApplication? existing}) =>
+    Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => ApplicationForm(data: data, kind: existing?.kind ?? kind, farmId: existing?.farmId ?? farmId, blockId: existing?.blockId ?? blockId, existing: existing),
+    ));
+
+class ApplicationForm extends StatefulWidget {
+  const ApplicationForm({super.key, required this.data, required this.kind, required this.farmId, this.blockId, this.existing});
+  final ProductionData data;
+  final String kind;
+  final String farmId;
+  final String? blockId;
+  final AgroApplication? existing;
+  @override
+  State<ApplicationForm> createState() => _ApplicationFormState();
+}
+
+class _Line {
+  _Line({this.productId, String qty = '', String batch = ''})
+      : qty = TextEditingController(text: qty),
+        batch = TextEditingController(text: batch);
+  String? productId;
+  final TextEditingController qty;
+  final TextEditingController batch;
+}
+
+class _ApplicationFormState extends State<ApplicationForm> {
+  ProductionData get data => widget.data;
+  bool get spray => widget.kind == 'spray';
+  late String date = widget.existing?.date ?? todayStr();
+  String? blockId;
+  String? plantingId;
+  late final area = TextEditingController(text: _n(widget.existing?.areaHa));
+  late final start = TextEditingController(text: widget.existing?.startTime ?? '');
+  late final end = TextEditingController(text: widget.existing?.endTime ?? '');
+  late final target = TextEditingController(text: widget.existing?.target ?? '');
+  late final water = TextEditingController(text: _n(widget.existing?.waterL));
+  late final equipment = TextEditingController(text: widget.existing?.equipment ?? '');
+  late final operator = TextEditingController(text: widget.existing?.operatorName ?? '');
+  String? operatorId;
+  late final recommended = TextEditingController(text: widget.existing?.recommendedBy ?? '');
+  late final weather = TextEditingController(text: widget.existing?.weather ?? '');
+  late final notes = TextEditingController(text: widget.existing?.notes ?? '');
+  late final surplus = TextEditingController(text: widget.existing?.surplus ?? '');
+  late String? method = widget.existing?.method;
+  late String? endDate = widget.existing?.endDate;
+  late String? harvestDate = widget.existing?.harvestDate;
+  late final Set<int> safety = {...?widget.existing?.safetyNumbers};
+  late final List<_Line> lines = widget.existing == null || widget.existing!.products.isEmpty
+      ? [_Line()]
+      : [for (final l in widget.existing!.products) _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '')];
+  bool saving = false;
+
+  static String _n(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
+
+  @override
+  void initState() {
+    super.initState();
+    operatorId = widget.existing?.operatorId;
+    _setBlock(widget.blockId, keepArea: widget.existing != null);
+    if (widget.existing != null) plantingId = widget.existing!.plantingId;
+  }
+
+  void _setBlock(String? id, {bool keepArea = false}) {
+    blockId = id;
+    final b = data.block(id);
+    plantingId = b == null ? null : currentPlanting(b.id, data.plantings)?.id;
+    if (!keepArea && b?.area != null) area.text = b!.area!.toStringAsFixed(2);
+  }
+
+  List<AgroProduct> get _products => data.products.where((p) => p.kind == (spray ? 'chemical' : 'fertilizer') && (p.active || lines.any((l) => l.productId == p.id))).toList();
+
+  double? _bookStock(String productId) {
+    final card = stockCard(widget.farmId, productId, data.moves, data.applications.where((a) => a.id != widget.existing?.id).toList());
+    return card.isEmpty ? null : card.last.balance;
+  }
+
+  AgroApplication? _build() {
+    final products = <AppProduct>[];
+    final unit = {for (final p in data.products) p.id: p.unit};
+    final a = parseNum(area.text);
+    for (final l in lines) {
+      final q = parseNum(l.qty.text);
+      if (l.productId == null || q == null || q <= 0) continue;
+      final rate = applicationRate(q, unit[l.productId] ?? 'L', area: a);
+      products.add(AppProduct(productId: l.productId!, quantity: q, rate: rate?.$1, rateUnit: rate?.$2, batchNo: l.batch.text.trim().isEmpty ? null : l.batch.text.trim()));
+    }
+    String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    return AgroApplication(
+      id: widget.existing?.id ?? '',
+      kind: widget.kind,
+      farmId: widget.farmId,
+      blockId: blockId ?? '',
+      plantingId: plantingId,
+      date: date,
+      startTime: t(start),
+      endTime: t(end),
+      areaHa: a,
+      target: t(target),
+      recommendedBy: t(recommended),
+      operatorId: operatorId,
+      operatorName: t(operator),
+      equipment: t(equipment),
+      waterL: spray ? parseNum(water.text) : null,
+      method: spray ? null : method,
+      weather: spray ? t(weather) : null,
+      notes: t(notes),
+      captureEntryId: widget.existing?.captureEntryId,
+      products: products,
+      surplus: spray ? t(surplus) : null,
+      endDate: spray && endDate != null && endDate!.compareTo(date) > 0 ? endDate : null,
+      safetyWear: spray && safety.isNotEmpty ? (safety.toList()..sort()).join(',') : null,
+      harvestDate: spray ? harvestDate : null,
+    );
+  }
+
+  /// What is still missing for a complete GLOBALG.A.P. record.
+  List<String> _missing(AgroApplication a) => [
+        if (blockId == null) 'the field, block or nethouse',
+        if (a.products.isEmpty) 'a product and how much',
+        if ((a.operatorName ?? '').isEmpty) 'who applied it',
+        if (spray && (a.target ?? '').isEmpty) 'the pest, disease or weed',
+        if ((a.areaHa ?? 0) <= 0) 'the area (ha)',
+        if (spray && safety.isEmpty) 'the safety wear',
+      ];
+
+  Future<void> _save() async {
+    final a = _build()!;
+    final missing = _missing(a);
+    if (missing.isNotEmpty) {
+      await showProblem(context, 'Fill in ${missing.join(', ')}.');
+      return;
+    }
+    setState(() => saving = true);
+    final ok = await trySave(context, () => data.repo.saveApplication(a));
+    if (!mounted) return;
+    setState(() => saving = false);
+    if (ok) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blocks = data.blocksOf(widget.farmId);
+    final plantings = blockId == null ? <Planting>[] : data.plantingsOf(blockId!);
+    final products = _products;
+    final draft = _build()!;
+    final harvest = earliestHarvest(draft, data.productsById);
+    final rei = reEntryHours(draft, data.productsById);
+    final people = data.peopleOf(widget.farmId);
+    return Scaffold(
+      appBar: NaniniAppBar(title: '${widget.existing == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} application'),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Section('Where and when', [
+                    Wrap(spacing: 12, runSpacing: 12, children: [
+                      SizedBox(
+                        width: 260,
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          key: const Key('app_block'),
+                          initialValue: blocks.any((b) => b.id == blockId) ? blockId : null,
+                          decoration: const InputDecoration(labelText: 'Field, block or nethouse'),
+                          items: [for (final b in blocks) DropdownMenuItem(value: b.id, child: Text('${b.name} (${ProductionBlock.kindLabel(b.kind)})', overflow: TextOverflow.ellipsis))],
+                          onChanged: (v) => setState(() => _setBlock(v)),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 260,
+                        child: DropdownButtonFormField<String?>(
+                          isExpanded: true,
+                          initialValue: plantings.any((p) => p.id == plantingId) ? plantingId : null,
+                          decoration: const InputDecoration(labelText: 'Crop'),
+                          items: [
+                            const DropdownMenuItem<String?>(value: null, child: Text('No crop (e.g. before planting)', overflow: TextOverflow.ellipsis)),
+                            for (final p in plantings) DropdownMenuItem<String?>(value: p.id, child: Text('${p.label}${p.plantedOn == null ? '' : ', planted ${fmtDateDisplay(p.plantedOn)}'}', overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) => setState(() => plantingId = v),
+                        ),
+                      ),
+                      SizedBox(width: 130, child: TextField(controller: area, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Area (ha)'), onChanged: (_) => setState(() {}))),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event),
+                        label: Text(fmtDateDisplay(date)),
+                        onPressed: () async {
+                          final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
+                          if (d != null) setState(() => date = toDateStr(d));
+                        },
+                      ),
+                      if (spray)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.event_repeat),
+                          label: Text(endDate == null || endDate!.compareTo(date) <= 0 ? 'Finished the same day' : 'Finished ${fmtDateDisplay(endDate)}'),
+                          onPressed: () async {
+                            final d = await pickDate(context, initialDate: parseDateStr(endDate ?? date) ?? DateTime.now(), firstDate: parseDateStr(date) ?? DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
+                            if (d != null) setState(() => endDate = toDateStr(d));
+                          },
+                        ),
+                      if (spray) ...[
+                        SizedBox(width: 110, child: TextField(controller: start, decoration: const InputDecoration(labelText: 'Start (07:30)'))),
+                        SizedBox(width: 110, child: TextField(controller: end, decoration: const InputDecoration(labelText: 'End (09:15)'))),
+                      ],
+                    ]),
+                  ]),
+                  _Section(spray ? 'What was sprayed' : 'What fertilizer went on', [
+                    if (products.isEmpty)
+                      Text('No ${spray ? 'chemicals' : 'fertilizers'} yet: add them under Stock > Products first.', style: const TextStyle(color: NaniniColors.red)),
+                    for (final (i, l) in lines.indexed) _lineRow(i, l, products, parseNum(area.text)),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(onPressed: () => setState(() => lines.add(_Line())), icon: const Icon(Icons.add), label: Text(spray ? 'Add another product to the tank mix' : 'Add another fertilizer')),
+                    ),
+                    if (spray) ...[
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 12, runSpacing: 12, children: [
+                        SizedBox(width: 320, child: TextField(controller: target, decoration: const InputDecoration(labelText: 'Justification / reason (pest, disease, weed)', hintText: 'e.g. Early blight'))),
+                        SizedBox(width: 160, child: TextField(controller: water, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Water (L)'), onChanged: (_) => setState(() {}))),
+                      ]),
+                    ] else ...[
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 12, runSpacing: 12, children: [
+                        SizedBox(
+                          width: 280,
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: method,
+                            decoration: const InputDecoration(labelText: 'How it went on'),
+                            items: [for (final m in {...AgroApplication.fertilizerMethods, ?method}) DropdownMenuItem(value: m, child: Text(m))],
+                            onChanged: (v) => setState(() => method = v),
+                          ),
+                        ),
+                        SizedBox(width: 320, child: TextField(controller: target, decoration: const InputDecoration(labelText: 'Why (e.g. top dressing, soil analysis)'))),
+                      ]),
+                    ],
+                    if (harvest != null || rei != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: _Banner(
+                          icon: Icons.timer_outlined,
+                          color: NaniniColors.amber,
+                          text: [
+                            if (harvest != null) 'Withholding period: harvest from ${fmtDateDisplay(harvest)} at the earliest.',
+                            if (rei != null) 'Re-entry: nobody in the ${blockLabel()} for $rei hours after spraying.',
+                          ].join('\n'),
+                        ),
+                      ),
+                    ..._labelWarnings(draft),
+                    if (spray) ...[
+                      const SizedBox(height: 12),
+                      Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        OutlinedButton.icon(
+                          key: const Key('app_harvest'),
+                          icon: const Icon(Icons.agriculture),
+                          label: Text(harvestDate == null ? 'Actual harvest date: not yet' : 'Actual harvest date: ${fmtDateDisplay(harvestDate)}'),
+                          onPressed: () async {
+                            final d = await pickDate(context, initialDate: parseDateStr(harvestDate ?? harvest ?? date) ?? DateTime.now(), firstDate: parseDateStr(date) ?? DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 365)));
+                            if (d != null) setState(() => harvestDate = toDateStr(d));
+                          },
+                        ),
+                        if (harvestDate != null) TextButton(onPressed: () => setState(() => harvestDate = null), child: const Text('Clear')),
+                        if (harvestDate != null && harvest != null && harvestDate!.compareTo(harvest) < 0)
+                          Text('Before the withholding period ended (${fmtDateDisplay(harvest)})', style: const TextStyle(color: NaniniColors.red, fontWeight: FontWeight.w700)),
+                      ]),
+                    ],
+                  ]),
+                  _Section('Who and how', [
+                    if (spray) ...[
+                      Text('Safety wear', style: Theme.of(context).textTheme.labelLarge),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 6, children: [
+                        for (final (i, item) in AgroApplication.safetyItems.indexed)
+                          FilterChip(
+                            key: Key('app_safety_${i + 1}'),
+                            label: Text('${i + 1}. $item'),
+                            selected: safety.contains(i + 1),
+                            onSelected: (v) => setState(() => v ? safety.add(i + 1) : safety.remove(i + 1)),
+                          ),
+                      ]),
+                      const SizedBox(height: 12),
+                    ],
+                    Wrap(spacing: 12, runSpacing: 12, children: [
+                      SizedBox(
+                        width: 300,
+                        child: Autocomplete<String>(
+                          initialValue: TextEditingValue(text: operator.text),
+                          optionsBuilder: (v) => [for (final p in people) p.displayName].where((n) => n.toLowerCase().contains(v.text.toLowerCase())),
+                          onSelected: (n) {
+                            operator.text = n;
+                            operatorId = people.where((p) => p.displayName == n).firstOrNull?.id;
+                          },
+                          fieldViewBuilder: (ctx, c, focus, submit) => TextField(
+                            key: const Key('app_operator'),
+                            controller: c,
+                            focusNode: focus,
+                            decoration: const InputDecoration(labelText: 'Operator (full name)'),
+                            onChanged: (v) {
+                              operator.text = v;
+                              operatorId = null;
+                            },
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 260, child: TextField(controller: equipment, decoration: InputDecoration(labelText: spray ? 'Sprayer / equipment' : 'Spreader / equipment'))),
+                      SizedBox(width: 300, child: TextField(controller: recommended, decoration: const InputDecoration(labelText: 'Authorised by (full name)'))),
+                      if (spray) SizedBox(width: 300, child: TextField(controller: weather, decoration: const InputDecoration(labelText: 'Weather (wind, temperature)'))),
+                      if (spray)
+                        SizedBox(width: 400, child: TextField(controller: surplus, decoration: const InputDecoration(labelText: 'Mix left over / tank washings: what was done with it'))),
+                    ]),
+                    const SizedBox(height: 12),
+                    TextField(controller: notes, maxLines: 2, decoration: const InputDecoration(labelText: 'Notes')),
+                  ]),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    key: const Key('app_save'),
+                    onPressed: saving ? null : _save,
+                    icon: const Icon(Icons.check),
+                    label: Text(saving ? 'Saving…' : 'Save'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String blockLabel() => ProductionBlock.kindLabel(data.block(blockId)?.kind ?? 'field').toLowerCase();
+
+  /// A chemical not registered for the crop (its "registered for" list
+  /// doesn't name it) -- GLOBALG.A.P. wants products registered for the crop.
+  List<Widget> _labelWarnings(AgroApplication a) {
+    final crop = data.planting(plantingId)?.crop.trim().toLowerCase();
+    if (!spray || crop == null || crop.isEmpty) return const [];
+    final off = [
+      for (final l in a.products)
+        if (data.productsById[l.productId] case final p? when (p.crops ?? '').trim().isNotEmpty && !p.crops!.toLowerCase().contains(crop)) p.name,
+    ];
+    if (off.isEmpty) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: _Banner(icon: Icons.warning_amber, color: NaniniColors.red, text: '${off.join(', ')}: not registered for ${data.planting(plantingId)!.crop} on its list -- check the label.'),
+      ),
+    ];
+  }
+
+  Widget _lineRow(int i, _Line l, List<AgroProduct> products, double? area) {
+    final p = data.productsById[l.productId];
+    final q = parseNum(l.qty.text);
+    final rate = p == null || q == null ? null : applicationRate(q, p.unit, area: area);
+    final per100 = p == null || q == null || !spray ? null : applicationRate(q, p.unit, waterL: parseNum(water.text), perWater: true);
+    final stock = p == null ? null : _bookStock(p.id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(
+            width: 300,
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              key: Key('app_product_$i'),
+              initialValue: l.productId,
+              decoration: InputDecoration(labelText: spray ? 'Chemical' : 'Fertilizer'),
+              items: [for (final x in products) DropdownMenuItem(value: x.id, child: Text(x.name, overflow: TextOverflow.ellipsis))],
+              onChanged: (v) => setState(() => l.productId = v),
+            ),
+          ),
+          SizedBox(
+            width: 140,
+            child: TextField(
+              key: Key('app_qty_$i'),
+              controller: l.qty,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: 'Used (${p?.unit ?? 'L / kg'})'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          SizedBox(width: 140, child: TextField(controller: l.batch, decoration: const InputDecoration(labelText: 'Batch no.'))),
+          if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
+          if (stock != null)
+            Text('In the shed: ${fmtQty(stock, p!.unit)}',
+                style: TextStyle(color: q != null && q > stock ? NaniniColors.red : NaniniColors.muted, fontWeight: q != null && q > stock ? FontWeight.w700 : null)),
+          if (lines.length > 1) IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => lines.removeAt(i))),
+        ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.title, this.children);
+  final String title;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 14),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            ...children,
+          ]),
+        ),
+      );
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({required this.icon, required this.color, required this.text});
+  final IconData icon;
+  final Color color;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8), border: Border.all(color: color)),
+        child: Row(children: [Icon(icon, color: color), const SizedBox(width: 8), Expanded(child: Text(text))]),
+      );
+}

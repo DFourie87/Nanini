@@ -1,0 +1,114 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../employees/employees_models.dart';
+import '../employees/employees_repository.dart';
+import 'production_models.dart';
+import 'production_repository.dart';
+
+/// Everything Production shows, kept live while it's open.
+class ProductionData extends ChangeNotifier {
+  ProductionData({ProductionRepository? repo, EmployeesRepository? employees, bool listen = true})
+      : repo = repo ?? ProductionRepository(),
+        _employeesRepo = employees ?? EmployeesRepository() {
+    if (listen) _listen();
+  }
+
+  final ProductionRepository repo;
+  final EmployeesRepository _employeesRepo;
+  final _subs = <StreamSubscription<dynamic>>[];
+
+  List<Farm> farms = [];
+  List<Employee> employees = [];
+  List<ProductionBlock> blocks = [];
+  List<Planting> plantings = [];
+  List<AgroProduct> products = [];
+  List<StockMove> moves = [];
+  List<AgroApplication> _apps = [];
+  List<AppProduct> _lines = [];
+  List<AgroApplication> applications = [];
+  Object? error;
+  bool loaded = false;
+
+  void _listen() {
+    _employeesRepo.fetchFarms().then((f) {
+      farms = f;
+      notifyListeners();
+    }).catchError((Object e) => _fail(e));
+    void on<T>(Stream<T> s, void Function(T) set) {
+      _subs.add(s.listen((v) {
+        set(v);
+        loaded = true;
+        error = null;
+        notifyListeners();
+      }, onError: _fail));
+    }
+
+    on(_employeesRepo.watchEmployees(), (v) => employees = v);
+    on(repo.watchBlocks(), (v) => blocks = v);
+    on(repo.watchPlantings(), (v) => plantings = v);
+    on(repo.watchProducts(), (v) => products = v);
+    on(repo.watchMoves(), (v) => moves = v);
+    on(repo.watchApplications(), (v) {
+      _apps = v;
+      applications = withLines(_apps, _lines);
+    });
+    on(repo.watchApplicationProducts(), (v) {
+      _lines = v;
+      applications = withLines(_apps, _lines);
+    });
+  }
+
+  void _fail(Object e) {
+    error = e;
+    notifyListeners();
+  }
+
+  /// For tests: the data as given.
+  void set({
+    List<Farm>? farms,
+    List<Employee>? employees,
+    List<ProductionBlock>? blocks,
+    List<Planting>? plantings,
+    List<AgroProduct>? products,
+    List<StockMove>? moves,
+    List<AgroApplication>? applications,
+  }) {
+    this.farms = farms ?? this.farms;
+    this.employees = employees ?? this.employees;
+    this.blocks = blocks ?? this.blocks;
+    this.plantings = plantings ?? this.plantings;
+    this.products = products ?? this.products;
+    this.moves = moves ?? this.moves;
+    this.applications = applications ?? this.applications;
+    loaded = true;
+    notifyListeners();
+  }
+
+  List<ProductionBlock> blocksOf(String farmId) => blocks.where((b) => b.farmId == farmId && b.active).toList();
+  ProductionBlock? block(String? id) => blocks.where((b) => b.id == id).firstOrNull;
+  Planting? planting(String? id) => plantings.where((p) => p.id == id).firstOrNull;
+  List<Planting> plantingsOf(String blockId) =>
+      plantings.where((p) => p.blockId == blockId).toList()..sort((a, b) => (b.plantedOn ?? '9999').compareTo(a.plantedOn ?? '9999'));
+  List<AgroApplication> applicationsOf(String blockId) =>
+      applications.where((a) => a.blockId == blockId).toList()..sort((a, b) => b.date.compareTo(a.date));
+  Map<String, AgroProduct> get productsById => {for (final p in products) p.id: p};
+  Map<String, String> get blockNames => {for (final b in blocks) b.id: b.name};
+
+  /// The farm's people (who applied it), name order.
+  List<Employee> peopleOf(String farmId) {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final out = employees.where((e) => e.farmId == farmId && !e.hasLeftBy(today)).toList();
+    out.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+    return out;
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+}

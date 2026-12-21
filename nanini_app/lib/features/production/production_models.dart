@@ -1,0 +1,713 @@
+import 'dart:math' as math;
+
+import 'package:latlong2/latlong.dart';
+
+import '../../core/formatters.dart';
+
+/// A field, block or nethouse on a farm (Production), with its outline
+/// drawn on the farm map.
+class ProductionBlock {
+  ProductionBlock({
+    required this.id,
+    required this.farmId,
+    required this.name,
+    this.kind = 'field',
+    this.areaHa,
+    this.boundary = const [],
+    this.notes,
+    this.active = true,
+  });
+  final String id;
+  final String farmId;
+  final String name;
+
+  /// 'field', 'block' or 'nethouse'.
+  final String kind;
+  final double? areaHa;
+  final List<LatLng> boundary;
+  final String? notes;
+  final bool active;
+
+  static const kinds = ['field', 'block', 'nethouse'];
+  static String kindLabel(String kind) => switch (kind) { 'block' => 'Block', 'nethouse' => 'Nethouse', _ => 'Field' };
+
+  /// The area typed in, else the area of the outline drawn on the map.
+  double? get area => areaHa ?? (boundary.length >= 3 ? polygonAreaHa(boundary) : null);
+
+  factory ProductionBlock.fromJson(Map<String, dynamic> j) => ProductionBlock(
+        id: j['id'] as String,
+        farmId: j['farm_id'] as String,
+        name: j['name'] as String? ?? '',
+        kind: j['kind'] as String? ?? 'field',
+        areaHa: (j['area_ha'] as num?)?.toDouble(),
+        boundary: [
+          for (final p in (j['boundary'] as List?) ?? const [])
+            if (p is List && p.length >= 2) LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+        ],
+        notes: j['notes'] as String?,
+        active: j['active'] as bool? ?? true,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'farm_id': farmId,
+        'name': name,
+        'kind': kind,
+        'area_ha': areaHa,
+        'boundary': boundary.isEmpty ? null : [for (final p in boundary) [p.latitude, p.longitude]],
+        'notes': notes,
+        'active': active,
+      };
+}
+
+/// The area of an outline on the map, in hectares (small areas: the earth
+/// taken as flat around the outline's middle).
+double polygonAreaHa(List<LatLng> pts) {
+  if (pts.length < 3) return 0;
+  const r = 6371008.8; // metres
+  final lat0 = pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length * math.pi / 180;
+  final xy = [for (final p in pts) (p.longitude * math.pi / 180 * r * math.cos(lat0), p.latitude * math.pi / 180 * r)];
+  var twice = 0.0;
+  for (var i = 0; i < xy.length; i++) {
+    final a = xy[i], b = xy[(i + 1) % xy.length];
+    twice += a.$1 * b.$2 - b.$1 * a.$2;
+  }
+  return (twice.abs() / 2) / 10000;
+}
+
+/// The middle of an outline (for its label on the map).
+LatLng? polygonCentre(List<LatLng> pts) {
+  if (pts.isEmpty) return null;
+  return LatLng(pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length,
+      pts.map((p) => p.longitude).reduce((a, b) => a + b) / pts.length);
+}
+
+/// Whether [p] is inside the outline [poly] (tapping a block on the map).
+bool pointInPolygon(LatLng p, List<LatLng> poly) {
+  if (poly.length < 3) return false;
+  var inside = false;
+  for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    final a = poly[i], b = poly[j];
+    if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+        p.longitude < (b.longitude - a.longitude) * (p.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/// A crop in a block: planted, harvest started, harvest ended.
+class Planting {
+  Planting({
+    required this.id,
+    required this.blockId,
+    required this.crop,
+    this.variety,
+    this.areaHa,
+    this.plantedOn,
+    this.harvestStart,
+    this.harvestEnd,
+    this.notes,
+    this.seedSource,
+    this.seedBatch,
+  });
+  final String id;
+  final String blockId;
+  final String crop;
+  final String? variety;
+  final double? areaHa;
+
+  /// yyyy-MM-dd
+  final String? plantedOn;
+  final String? harvestStart;
+  final String? harvestEnd;
+  final String? notes;
+
+  /// GLOBALG.A.P.: where the seed / plants came from, and their batch or
+  /// certificate number.
+  final String? seedSource;
+  final String? seedBatch;
+
+  String get label => [crop, if ((variety ?? '').trim().isNotEmpty) variety!.trim()].join(' ');
+
+  /// 'planned' (no planting date yet), 'growing', 'harvesting' or 'done'.
+  String get stage => harvestEnd != null
+      ? 'done'
+      : harvestStart != null
+          ? 'harvesting'
+          : plantedOn != null
+              ? 'growing'
+              : 'planned';
+
+  static String stageLabel(String stage) =>
+      switch (stage) { 'growing' => 'Growing', 'harvesting' => 'Harvesting', 'done' => 'Harvest ended', _ => 'Planned' };
+
+  /// Days since planting (to [today], or to the end of the harvest).
+  int? daysIn(DateTime today) {
+    final p = parseDateStr(plantedOn);
+    if (p == null) return null;
+    final end = parseDateStr(harvestEnd) ?? today;
+    return end.difference(p).inDays;
+  }
+
+  factory Planting.fromJson(Map<String, dynamic> j) => Planting(
+        id: j['id'] as String,
+        blockId: j['block_id'] as String,
+        crop: j['crop'] as String? ?? '',
+        variety: j['variety'] as String?,
+        areaHa: (j['area_ha'] as num?)?.toDouble(),
+        plantedOn: j['planted_on'] as String?,
+        harvestStart: j['harvest_start'] as String?,
+        harvestEnd: j['harvest_end'] as String?,
+        notes: j['notes'] as String?,
+        seedSource: j['seed_source'] as String?,
+        seedBatch: j['seed_batch'] as String?,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'block_id': blockId,
+        'crop': crop,
+        'variety': variety,
+        'area_ha': areaHa,
+        'planted_on': plantedOn,
+        'harvest_start': harvestStart,
+        'harvest_end': harvestEnd,
+        'notes': notes,
+        'seed_source': seedSource,
+        'seed_batch': seedBatch,
+      };
+}
+
+/// The planting in [block] now: the latest one whose harvest hasn't ended,
+/// else null.
+Planting? currentPlanting(String blockId, List<Planting> plantings) {
+  final open = plantings.where((p) => p.blockId == blockId && p.harvestEnd == null).toList()
+    ..sort((a, b) => (b.plantedOn ?? '9999').compareTo(a.plantedOn ?? '9999'));
+  return open.firstOrNull;
+}
+
+/// A chemical (plant protection product) or fertilizer.
+class AgroProduct {
+  AgroProduct({
+    required this.id,
+    required this.kind,
+    required this.name,
+    this.activeIngredient,
+    this.registrationNo,
+    this.unit = 'L',
+    this.phiDays,
+    this.reiHours,
+    this.nutrients,
+    this.notes,
+    this.active = true,
+    this.crops,
+    this.organic,
+    this.nPct,
+    this.pPct,
+    this.kPct,
+  });
+  final String id;
+
+  /// 'chemical' or 'fertilizer'.
+  final String kind;
+  final String name;
+  final String? activeIngredient;
+
+  /// Act 36 registration number (L-number / K-number / B-number).
+  final String? registrationNo;
+
+  /// 'L' or 'kg'.
+  final String unit;
+
+  /// Pre-harvest interval (withholding period), days.
+  final int? phiDays;
+
+  /// Re-entry interval, hours.
+  final int? reiHours;
+
+  /// Fertilizer: its nutrients, e.g. "N 28%" or "2:3:4 (30)".
+  final String? nutrients;
+  final String? notes;
+  final bool active;
+
+  /// The crops it is registered for (on the label) -- GLOBALG.A.P.'s list of
+  /// approved products.
+  final String? crops;
+
+  /// Fertilizer: organic (true) or inorganic (false).
+  final bool? organic;
+
+  /// Fertilizer: N, P and K in kg per 100 of its unit (100 kg or 100 L).
+  final double? nPct;
+  final double? pPct;
+  final double? kPct;
+
+  bool get isChemical => kind == 'chemical';
+
+  factory AgroProduct.fromJson(Map<String, dynamic> j) => AgroProduct(
+        id: j['id'] as String,
+        kind: j['kind'] as String? ?? 'chemical',
+        name: j['name'] as String? ?? '',
+        activeIngredient: j['active_ingredient'] as String?,
+        registrationNo: j['registration_no'] as String?,
+        unit: j['unit'] as String? ?? 'L',
+        phiDays: (j['phi_days'] as num?)?.toInt(),
+        reiHours: (j['rei_hours'] as num?)?.toInt(),
+        nutrients: j['nutrients'] as String?,
+        notes: j['notes'] as String?,
+        active: j['active'] as bool? ?? true,
+        crops: j['crops'] as String?,
+        organic: j['organic'] as bool?,
+        nPct: (j['n_pct'] as num?)?.toDouble(),
+        pPct: (j['p_pct'] as num?)?.toDouble(),
+        kPct: (j['k_pct'] as num?)?.toDouble(),
+      );
+
+  Map<String, dynamic> toRow() => {
+        'kind': kind,
+        'name': name,
+        'active_ingredient': activeIngredient,
+        'registration_no': registrationNo,
+        'unit': unit,
+        'phi_days': phiDays,
+        'rei_hours': reiHours,
+        'nutrients': nutrients,
+        'notes': notes,
+        'active': active,
+        'crops': crops,
+        'organic': organic,
+        'n_pct': nPct,
+        'p_pct': pPct,
+        'k_pct': kPct,
+      };
+}
+
+/// Stock received into a farm's shed (+), thrown away / returned (-), or a
+/// stock count (what was on the shelf that day).
+class StockMove {
+  StockMove({
+    required this.id,
+    required this.farmId,
+    required this.productId,
+    required this.date,
+    required this.kind,
+    required this.quantity,
+    this.supplier,
+    this.invoiceNo,
+    this.batchNo,
+    this.expiryDate,
+    this.doneBy,
+    this.notes,
+    this.orderDate,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+  final String id;
+  final String farmId;
+  final String productId;
+  final String date;
+
+  /// 'received', 'disposed' or 'count'.
+  final String kind;
+  final double quantity;
+  final String? supplier;
+  final String? invoiceNo;
+  final String? batchNo;
+  final String? expiryDate;
+  final String? doneBy;
+  final String? notes;
+
+  /// Received: when it was ordered (the stock sheet's "Order date").
+  final String? orderDate;
+  final DateTime createdAt;
+
+  static String kindLabel(String kind) => switch (kind) { 'received' => 'Received', 'disposed' => 'Thrown away / returned', _ => 'Stock count' };
+
+  factory StockMove.fromJson(Map<String, dynamic> j) => StockMove(
+        id: j['id'] as String,
+        farmId: j['farm_id'] as String,
+        productId: j['product_id'] as String,
+        date: j['move_date'] as String,
+        kind: j['kind'] as String,
+        quantity: (j['quantity'] as num).toDouble(),
+        supplier: j['supplier'] as String?,
+        invoiceNo: j['invoice_no'] as String?,
+        batchNo: j['batch_no'] as String?,
+        expiryDate: j['expiry_date'] as String?,
+        doneBy: j['done_by'] as String?,
+        notes: j['notes'] as String?,
+        orderDate: j['order_date'] as String?,
+        createdAt: DateTime.tryParse(j['created_at'] as String? ?? ''),
+      );
+
+  Map<String, dynamic> toRow() => {
+        'farm_id': farmId,
+        'product_id': productId,
+        'move_date': date,
+        'kind': kind,
+        'quantity': quantity,
+        'supplier': supplier,
+        'invoice_no': invoiceNo,
+        'batch_no': batchNo,
+        'expiry_date': expiryDate,
+        'done_by': doneBy,
+        'notes': notes,
+        'order_date': orderDate,
+      };
+}
+
+/// One product on an application, with what went on (in its unit).
+class AppProduct {
+  AppProduct({required this.productId, required this.quantity, this.rate, this.rateUnit, this.batchNo, this.applicationId = ''});
+  final String applicationId;
+  final String productId;
+  final double quantity;
+  final double? rate;
+  final String? rateUnit;
+  final String? batchNo;
+
+  factory AppProduct.fromJson(Map<String, dynamic> j) => AppProduct(
+        applicationId: j['application_id'] as String,
+        productId: j['product_id'] as String,
+        quantity: (j['quantity'] as num).toDouble(),
+        rate: (j['rate'] as num?)?.toDouble(),
+        rateUnit: j['rate_unit'] as String?,
+        batchNo: j['batch_no'] as String?,
+      );
+
+  Map<String, dynamic> toRow(String applicationId) => {
+        'application_id': applicationId,
+        'product_id': productId,
+        'quantity': quantity,
+        'rate': rate,
+        'rate_unit': rateUnit,
+        'batch_no': batchNo,
+      };
+}
+
+/// A spray or fertilizer application on a block -- the GLOBALG.A.P. record.
+class AgroApplication {
+  AgroApplication({
+    required this.id,
+    required this.kind,
+    required this.farmId,
+    required this.blockId,
+    required this.date,
+    this.plantingId,
+    this.startTime,
+    this.endTime,
+    this.areaHa,
+    this.target,
+    this.recommendedBy,
+    this.operatorId,
+    this.operatorName,
+    this.equipment,
+    this.waterL,
+    this.method,
+    this.weather,
+    this.notes,
+    this.captureEntryId,
+    this.products = const [],
+    this.surplus,
+    this.endDate,
+    this.safetyWear,
+    this.harvestDate,
+  });
+  final String id;
+
+  /// 'spray' or 'fertilizer'.
+  final String kind;
+  final String farmId;
+  final String blockId;
+  final String? plantingId;
+  final String date;
+  final String? startTime;
+  final String? endTime;
+  final double? areaHa;
+
+  /// Spray: pest, disease or weed; fertilizer: why.
+  final String? target;
+  final String? recommendedBy;
+  final String? operatorId;
+  final String? operatorName;
+  final String? equipment;
+
+  /// Spray: the water in the mix (litres).
+  final double? waterL;
+
+  /// Fertilizer: how it went on (broadcast, fertigation, side dressing, foliar).
+  final String? method;
+  final String? weather;
+  final String? notes;
+  final String? captureEntryId;
+  final List<AppProduct> products;
+
+  /// Spray: what was done with the mix left over / the tank washings.
+  final String? surplus;
+
+  /// Spray: the last day, when it took more than one day.
+  final String? endDate;
+
+  /// Spray: the safety wear worn, as the numbers of [safetyItems] ("1,2,5").
+  final String? safetyWear;
+
+  /// Spray: the actual harvest date after it (to show the withholding
+  /// period was kept).
+  final String? harvestDate;
+
+  bool get isSpray => kind == 'spray';
+
+  /// The safety wear on the spray record, numbered as on the sheet.
+  static const safetyItems = ['Goggles', 'Protective clothing', 'Respiratory mask', 'Dust mask', 'Gloves', 'Boots'];
+
+  /// [safetyWear] as numbers 1..6.
+  List<int> get safetyNumbers => [
+        for (final x in (safetyWear ?? '').split(',')) ?int.tryParse(x.trim()),
+      ].where((n) => n >= 1 && n <= safetyItems.length).toList();
+
+  static const fertilizerMethods = ['Broadcast', 'Band / side dressing', 'Fertigation', 'Foliar', 'Incorporated before planting'];
+
+  AgroApplication withProducts(List<AppProduct> p) => AgroApplication(
+        id: id,
+        kind: kind,
+        farmId: farmId,
+        blockId: blockId,
+        date: date,
+        plantingId: plantingId,
+        startTime: startTime,
+        endTime: endTime,
+        areaHa: areaHa,
+        target: target,
+        recommendedBy: recommendedBy,
+        operatorId: operatorId,
+        operatorName: operatorName,
+        equipment: equipment,
+        waterL: waterL,
+        method: method,
+        weather: weather,
+        notes: notes,
+        captureEntryId: captureEntryId,
+        products: p,
+        surplus: surplus,
+        endDate: endDate,
+        safetyWear: safetyWear,
+        harvestDate: harvestDate,
+      );
+
+  factory AgroApplication.fromJson(Map<String, dynamic> j) => AgroApplication(
+        id: j['id'] as String,
+        kind: j['kind'] as String,
+        farmId: j['farm_id'] as String,
+        blockId: j['block_id'] as String,
+        plantingId: j['planting_id'] as String?,
+        date: j['applied_on'] as String,
+        startTime: j['start_time'] as String?,
+        endTime: j['end_time'] as String?,
+        areaHa: (j['area_ha'] as num?)?.toDouble(),
+        target: j['target'] as String?,
+        recommendedBy: j['recommended_by'] as String?,
+        operatorId: j['operator_id'] as String?,
+        operatorName: j['operator_name'] as String?,
+        equipment: j['equipment'] as String?,
+        waterL: (j['water_l'] as num?)?.toDouble(),
+        method: j['method'] as String?,
+        weather: j['weather'] as String?,
+        notes: j['notes'] as String?,
+        captureEntryId: j['capture_entry_id'] as String?,
+        surplus: j['surplus'] as String?,
+        endDate: j['end_date'] as String?,
+        safetyWear: j['safety_wear'] as String?,
+        harvestDate: j['harvest_date'] as String?,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'kind': kind,
+        'farm_id': farmId,
+        'block_id': blockId,
+        'planting_id': plantingId,
+        'applied_on': date,
+        'start_time': startTime,
+        'end_time': endTime,
+        'area_ha': areaHa,
+        'target': target,
+        'recommended_by': recommendedBy,
+        'operator_id': operatorId,
+        'operator_name': operatorName,
+        'equipment': equipment,
+        'water_l': waterL,
+        'method': method,
+        'weather': weather,
+        'notes': notes,
+        'capture_entry_id': captureEntryId,
+        'surplus': surplus,
+        'end_date': endDate,
+        'safety_wear': safetyWear,
+        'harvest_date': harvestDate,
+      };
+}
+
+/// The applications with their products ([lines] by application id).
+List<AgroApplication> withLines(List<AgroApplication> apps, List<AppProduct> lines) {
+  final by = <String, List<AppProduct>>{};
+  for (final l in lines) {
+    (by[l.applicationId] ??= []).add(l);
+  }
+  return [for (final a in apps) a.withProducts(by[a.id] ?? const [])];
+}
+
+/// The rate: per hectare ([area]), or per 100 L water for a spray mixed
+/// in [waterL] -- null when there is nothing to work it out from.
+(double, String)? applicationRate(double quantity, String unit, {double? area, double? waterL, bool perWater = false}) {
+  if (perWater && (waterL ?? 0) > 0) return (quantity / waterL! * 100, '$unit/100 L');
+  if ((area ?? 0) > 0) return (quantity / area!, '$unit/ha');
+  return null;
+}
+
+/// The first day the crop may be harvested after [app]: its (last) date
+/// plus the longest pre-harvest interval of its products (null when none
+/// has one).
+String? earliestHarvest(AgroApplication app, Map<String, AgroProduct> products) {
+  final phis = [for (final l in app.products) products[l.productId]?.phiDays].whereType<int>();
+  if (phis.isEmpty) return null;
+  final d = parseDateStr(app.endDate ?? app.date);
+  if (d == null) return null;
+  return toDateStr(d.add(Duration(days: phis.reduce(math.max))));
+}
+
+/// The longest re-entry interval of [app]'s products, in hours (null: none).
+int? reEntryHours(AgroApplication app, Map<String, AgroProduct> products) {
+  final h = [for (final l in app.products) products[l.productId]?.reiHours].whereType<int>();
+  return h.isEmpty ? null : h.reduce(math.max);
+}
+
+/// The sprays on [blockId] whose withholding period isn't over on [day]
+/// (harvesting then breaks it), latest "harvest from" first.
+List<(AgroApplication, String)> withholdingOn(String blockId, String day, List<AgroApplication> apps, Map<String, AgroProduct> products) {
+  final out = <(AgroApplication, String)>[];
+  for (final a in apps.where((a) => a.blockId == blockId && a.date.compareTo(day) <= 0)) {
+    final from = earliestHarvest(a, products);
+    if (from != null && from.compareTo(day) > 0) out.add((a, from));
+  }
+  out.sort((x, y) => y.$2.compareTo(x.$2));
+  return out;
+}
+
+/// One line of a shed's stock card.
+class StockLine {
+  StockLine({required this.date, required this.what, required this.change, required this.balance, this.counted, this.difference, this.move, this.application});
+  final String date;
+  final String what;
+
+  /// + in, - out; 0 for a count.
+  final double change;
+
+  /// The book stock after this line.
+  final double balance;
+
+  /// A count: what was on the shelf, and that less the book stock before it.
+  final double? counted;
+  final double? difference;
+  final StockMove? move;
+  final AgroApplication? application;
+}
+
+/// The stock card of [productId] in [farmId]'s shed: received (+), used on
+/// the applications (-), thrown away (-), and each stock count -- the book
+/// stock from then on is what was counted (its difference shown). A count
+/// is taken as made at the end of its day.
+List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves, List<AgroApplication> apps, {Map<String, String>? blockNames}) {
+  final events = <(String, int, DateTime, StockMove?, AgroApplication?, double)>[];
+  for (final m in moves.where((m) => m.farmId == farmId && m.productId == productId)) {
+    events.add((m.date, m.kind == 'count' ? 2 : 0, m.createdAt, m, null, 0));
+  }
+  for (final a in apps.where((a) => a.farmId == farmId)) {
+    for (final l in a.products.where((l) => l.productId == productId)) {
+      events.add((a.date, 1, DateTime(2000), null, a, l.quantity));
+    }
+  }
+  events.sort((x, y) {
+    final c = x.$1.compareTo(y.$1);
+    if (c != 0) return c;
+    final k = x.$2.compareTo(y.$2);
+    return k != 0 ? k : x.$3.compareTo(y.$3);
+  });
+  var bal = 0.0;
+  final out = <StockLine>[];
+  for (final (date, _, _, m, a, used) in events) {
+    if (a != null) {
+      bal = _r(bal - used);
+      final where = blockNames?[a.blockId];
+      out.add(StockLine(date: date, what: '${a.isSpray ? 'Sprayed' : 'Applied'}${where == null ? '' : ' on $where'}', change: -used, balance: bal, application: a));
+    } else if (m!.kind == 'count') {
+      final diff = _r(m.quantity - bal);
+      bal = m.quantity;
+      out.add(StockLine(date: date, what: 'Stock count', change: 0, balance: bal, counted: m.quantity, difference: diff, move: m));
+    } else {
+      final ch = m.kind == 'received' ? m.quantity : -m.quantity;
+      bal = _r(bal + ch);
+      out.add(StockLine(
+          date: date,
+          what: m.kind == 'received' ? 'Received${(m.supplier ?? '').isEmpty ? '' : ' from ${m.supplier}'}' : 'Thrown away / returned',
+          change: ch,
+          balance: bal,
+          move: m));
+    }
+  }
+  return out;
+}
+
+/// A product in a farm's shed: the book stock now and the last count.
+class ShedStock {
+  ShedStock({required this.product, required this.book, this.lastCount, this.received = 0, this.used = 0});
+  final AgroProduct product;
+  final double book;
+  final StockLine? lastCount;
+
+  /// In and out since the last count (or ever, without one).
+  final double received;
+  final double used;
+}
+
+/// Every product of [kind] in [farmId]'s shed that has had stock or use.
+List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products, List<StockMove> moves, List<AgroApplication> apps) {
+  final out = <ShedStock>[];
+  for (final p in products.where((p) => p.kind == kind)) {
+    final card = stockCard(farmId, p.id, moves, apps);
+    if (card.isEmpty && !p.active) continue;
+    final countAt = card.lastIndexWhere((l) => l.counted != null);
+    final since = countAt < 0 ? card : card.sublist(countAt + 1);
+    out.add(ShedStock(
+      product: p,
+      book: card.isEmpty ? 0 : card.last.balance,
+      lastCount: countAt < 0 ? null : card[countAt],
+      received: _r(since.where((l) => l.change > 0).fold(0.0, (s, l) => s + l.change)),
+      used: _r(-since.where((l) => l.change < 0).fold(0.0, (s, l) => s + l.change)),
+    ));
+  }
+  out.sort((a, b) => a.product.name.toLowerCase().compareTo(b.product.name.toLowerCase()));
+  return out;
+}
+
+double _r(double v) => (v * 1000).roundToDouble() / 1000;
+
+/// "12.5 L", "40 kg".
+String fmtQty(num? q, String unit) {
+  final v = (q ?? 0).toDouble();
+  final s = v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(v.abs() < 10 ? 2 : 1);
+  return '$s $unit';
+}
+
+/// "3.25 ha".
+String fmtHa(num? ha) => ha == null ? '' : '${ha.toStringAsFixed(ha < 10 ? 2 : 1)} ha';
+
+/// The N, P and K (kg) a fertilizer application put on, from its products'
+/// N/P/K per 100 of their unit (a product without them adds nothing).
+({double n, double p, double k}) nutrientsKg(AgroApplication app, Map<String, AgroProduct> products) {
+  var n = 0.0, p = 0.0, k = 0.0;
+  for (final l in app.products) {
+    final pr = products[l.productId];
+    if (pr == null) continue;
+    n += l.quantity * (pr.nPct ?? 0) / 100;
+    p += l.quantity * (pr.pPct ?? 0) / 100;
+    k += l.quantity * (pr.kPct ?? 0) / 100;
+  }
+  return (n: n, p: p, k: k);
+}

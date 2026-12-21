@@ -432,6 +432,14 @@ class CaptureStore extends ChangeNotifier {
         debugPrint('Capture suppliers: $e');
       }
     }
+    if (tasks.contains(CaptureTask.production)) {
+      // docs/sql/production.sql: until it's run, no fields (and nothing else breaks).
+      try {
+        json['production'] = await sb.rpc('capture_production', params: {'p_device_id': deviceId});
+      } catch (e) {
+        debugPrint('Capture production: $e');
+      }
+    }
     ref = RefData.fromJson(json);
     await _prefs?.setString(_kRef, jsonEncode(ref.toJson()));
   }

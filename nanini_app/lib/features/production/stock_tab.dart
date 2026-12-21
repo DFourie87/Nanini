@@ -1,0 +1,631 @@
+import 'package:flutter/material.dart';
+
+import '../../core/formatters.dart';
+import '../../core/widgets/confirm_dialog.dart';
+import '../../core/widgets/date_pick.dart';
+import '../../core/widgets/dialog_error.dart';
+import '../../core/widgets/nanini_app_bar.dart';
+import '../../core/run_once.dart';
+import '../hours/hours_payslip_preview.dart' show showPdfPreview;
+import '../../theme/nanini_theme.dart';
+import 'production_data.dart';
+import 'production_models.dart';
+import 'production_pdf.dart';
+
+/// A farm's chemical shed and fertilizer shed: each product's stock (what
+/// came in, less what the applications used and what was thrown away), and
+/// the stock counts against it.
+class StockTab extends StatefulWidget {
+  const StockTab({super.key, required this.data, required this.farmId, required this.farmName});
+  final ProductionData data;
+  final String farmId;
+  final String farmName;
+  @override
+  State<StockTab> createState() => _StockTabState();
+}
+
+class _StockTabState extends State<StockTab> {
+  var kind = 'chemical';
+  ProductionData get data => widget.data;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = shedStock(widget.farmId, kind, data.products, data.moves, data.applications);
+    final shed = kind == 'chemical' ? 'Chemical shed' : 'Fertilizer shed';
+    final short = rows.where((r) => r.book < -0.0005).length;
+    final off = rows.where((r) => (r.lastCount?.difference ?? 0).abs() > 0.0005).length;
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(selectedBackgroundColor: NaniniColors.rust, selectedForegroundColor: NaniniColors.paper),
+            segments: const [
+              ButtonSegment(value: 'chemical', label: Text('Chemical shed'), icon: Icon(Icons.science_outlined)),
+              ButtonSegment(value: 'fertilizer', label: Text('Fertilizer shed'), icon: Icon(Icons.grass)),
+            ],
+            selected: {kind},
+            onSelectionChanged: (s) => setState(() => kind = s.first),
+          ),
+          FilledButton.icon(
+            key: const Key('stock_receive'),
+            onPressed: () => showMoveForm(context, data, farmId: widget.farmId, kind: 'received', productKind: kind),
+            icon: const Icon(Icons.move_to_inbox_outlined),
+            label: const Text('Received'),
+          ),
+          FilledButton.icon(
+            key: const Key('stock_count'),
+            onPressed: () => showMoveForm(context, data, farmId: widget.farmId, kind: 'count', productKind: kind),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('Stock count'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => showMoveForm(context, data, farmId: widget.farmId, kind: 'disposed', productKind: kind),
+            icon: const Icon(Icons.delete_sweep_outlined),
+            label: const Text('Thrown away / returned'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('stock_products'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind))),
+            icon: const Icon(Icons.inventory_2_outlined),
+            label: Text(kind == 'chemical' ? 'Chemicals' : 'Fertilizers'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => runOnce('production.stock_pdf', () async {
+              final period = await pickPrintPeriod(context);
+              if (period == null || !context.mounted) return;
+              await showPdfPreview(
+                context,
+                () => buildStockSheet(data: data, farmId: widget.farmId, farmName: widget.farmName, kind: kind, from: period.$1, to: period.$2),
+                landscape: true,
+                title: '$shed -- ${widget.farmName}',
+              );
+            }),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Stock sheet'),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (short > 0 || off > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: NaniniColors.red.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8), border: Border.all(color: NaniniColors.red)),
+              child: Text([
+                if (short > 0) '$short product${short == 1 ? '' : 's'}: more used than came in -- a delivery not captured, or an application with the wrong amount.',
+                if (off > 0) '$off product${off == 1 ? '' : 's'}: the last stock count differs from the book stock.',
+              ].join('\n')),
+            ),
+          ),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('No ${kind == 'chemical' ? 'chemicals' : 'fertilizers'} yet: add them under ${kind == 'chemical' ? 'Chemicals' : 'Fertilizers'}, then capture what was received.',
+                style: const TextStyle(color: NaniniColors.muted)),
+          ),
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final r in rows)
+            SizedBox(
+              width: 300,
+              child: _StockCardTile(
+                row: r,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => StockCardPage(data: data, farmId: widget.farmId, productId: r.product.id),
+                )),
+              ),
+            ),
+        ]),
+      ],
+    );
+  }
+}
+
+class _StockCardTile extends StatelessWidget {
+  const _StockCardTile({required this.row, required this.onTap});
+  final ShedStock row;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = row.product;
+    final diff = row.lastCount?.difference;
+    final negative = row.book < -0.0005;
+    // How much of what came in since the last count is left.
+    final start = (row.lastCount?.counted ?? 0) + row.received;
+    final left = start <= 0 ? 0.0 : (row.book / start).clamp(0.0, 1.0);
+    return Card(
+      key: Key('stock_${p.id}'),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
+            if ((p.activeIngredient ?? p.nutrients ?? '').isNotEmpty)
+              Text(p.activeIngredient ?? p.nutrients!, style: const TextStyle(color: NaniniColors.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 8),
+            Text(fmtQty(row.book, p.unit), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: negative ? NaniniColors.red : NaniniColors.ink)),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: left,
+                minHeight: 8,
+                backgroundColor: NaniniColors.disabledBg,
+                color: left < 0.2 ? NaniniColors.amber : NaniniColors.green,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text('In ${fmtQty(row.received, p.unit)} · used ${fmtQty(row.used, p.unit)}${row.lastCount == null ? '' : ' since the count'}',
+                style: const TextStyle(fontSize: 12, color: NaniniColors.muted)),
+            const SizedBox(height: 4),
+            if (row.lastCount == null)
+              const Text('Not counted yet', style: TextStyle(fontSize: 12, color: NaniniColors.amber, fontWeight: FontWeight.w600))
+            else
+              Text(
+                'Counted ${fmtDateDisplay(row.lastCount!.date)}: ${(diff ?? 0).abs() < 0.0005 ? 'as the book' : '${diff! > 0 ? '+' : ''}${fmtQty(diff, p.unit)} against the book'}',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: (diff ?? 0).abs() < 0.0005 ? NaniniColors.green : NaniniColors.red),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A product's stock card in a farm's shed: every movement, the book stock
+/// after it, and each count's difference.
+class StockCardPage extends StatelessWidget {
+  const StockCardPage({super.key, required this.data, required this.farmId, required this.productId});
+  final ProductionData data;
+  final String farmId;
+  final String productId;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: data,
+      builder: (context, _) {
+        final p = data.productsById[productId];
+        if (p == null) return const Scaffold(body: Center(child: Text('Not found')));
+        final card = stockCard(farmId, productId, data.moves, data.applications, blockNames: data.blockNames).reversed.toList();
+        return Scaffold(
+          appBar: NaniniAppBar(title: p.name),
+          body: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final (k, label, icon) in [
+                  ('received', 'Received', Icons.move_to_inbox_outlined),
+                  ('count', 'Stock count', Icons.fact_check_outlined),
+                  ('disposed', 'Thrown away / returned', Icons.delete_sweep_outlined),
+                ])
+                  OutlinedButton.icon(
+                    onPressed: () => showMoveForm(context, data, farmId: farmId, kind: k, productKind: p.kind, productId: p.id),
+                    icon: Icon(icon),
+                    label: Text(label),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              Card(
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('Date')),
+                    DataColumn(label: Text('What')),
+                    DataColumn(label: Text('In / out'), numeric: true),
+                    DataColumn(label: Text('Book stock'), numeric: true),
+                    DataColumn(label: Text('Difference'), numeric: true),
+                  ],
+                  rows: [
+                    for (final l in card)
+                      DataRow(
+                        onSelectChanged: l.move == null ? null : (_) => showMoveForm(context, data, farmId: farmId, kind: l.move!.kind, productKind: p.kind, existing: l.move),
+                        cells: [
+                          DataCell(Text(fmtDateDisplay(l.date))),
+                          DataCell(Text([
+                            l.what,
+                            if ((l.move?.invoiceNo ?? '').isNotEmpty) 'inv. ${l.move!.invoiceNo}',
+                            if ((l.move?.batchNo ?? '').isNotEmpty) 'batch ${l.move!.batchNo}',
+                            if ((l.move?.doneBy ?? '').isNotEmpty) 'by ${l.move!.doneBy}',
+                          ].join(' · '))),
+                          DataCell(Text(l.counted != null ? 'counted ${fmtQty(l.counted, p.unit)}' : '${l.change > 0 ? '+' : ''}${fmtQty(l.change, p.unit)}')),
+                          DataCell(Text(fmtQty(l.balance, p.unit), style: TextStyle(color: l.balance < 0 ? NaniniColors.red : null))),
+                          DataCell(l.difference == null
+                              ? const Text('')
+                              : Text('${l.difference! > 0 ? '+' : ''}${fmtQty(l.difference, p.unit)}',
+                                  style: TextStyle(color: l.difference!.abs() < 0.0005 ? NaniniColors.green : NaniniColors.red, fontWeight: FontWeight.w700))),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Stock received, thrown away / returned, or counted, in a farm's shed.
+Future<void> showMoveForm(BuildContext context, ProductionData data,
+        {required String farmId, required String kind, required String productKind, String? productId, StockMove? existing}) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _MoveForm(data: data, farmId: farmId, kind: existing?.kind ?? kind, productKind: productKind, productId: existing?.productId ?? productId, existing: existing),
+    );
+
+class _MoveForm extends StatefulWidget {
+  const _MoveForm({required this.data, required this.farmId, required this.kind, required this.productKind, this.productId, this.existing});
+  final ProductionData data;
+  final String farmId;
+  final String kind;
+  final String productKind;
+  final String? productId;
+  final StockMove? existing;
+  @override
+  State<_MoveForm> createState() => _MoveFormState();
+}
+
+class _MoveFormState extends State<_MoveForm> {
+  late String? productId = widget.productId;
+  late String date = widget.existing?.date ?? todayStr();
+  late final qty = TextEditingController(text: widget.existing == null ? '' : _n(widget.existing!.quantity));
+  late final supplier = TextEditingController(text: widget.existing?.supplier ?? '');
+  late final invoice = TextEditingController(text: widget.existing?.invoiceNo ?? '');
+  late final batch = TextEditingController(text: widget.existing?.batchNo ?? '');
+  late final doneBy = TextEditingController(text: widget.existing?.doneBy ?? '');
+  late final notes = TextEditingController(text: widget.existing?.notes ?? '');
+  late String? expiry = widget.existing?.expiryDate;
+  late String? ordered = widget.existing?.orderDate;
+
+  static String _n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  @override
+  Widget build(BuildContext context) {
+    final products = widget.data.products.where((p) => p.kind == widget.productKind && (p.active || p.id == productId)).toList();
+    final p = widget.data.productsById[productId];
+    final title = switch (widget.kind) { 'received' => 'Stock received', 'count' => 'Stock count', _ => 'Thrown away / returned' };
+    final book = p == null
+        ? null
+        : stockCard(widget.farmId, p.id, widget.data.moves.where((m) => m.id != widget.existing?.id).toList(), widget.data.applications)
+            .where((l) => l.date.compareTo(date) <= 0)
+            .lastOrNull
+            ?.balance;
+    final counted = parseNum(qty.text);
+    return AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              key: const Key('move_product'),
+              initialValue: productId,
+              decoration: const InputDecoration(labelText: 'Product'),
+              items: [for (final x in products) DropdownMenuItem(value: x.id, child: Text(x.name))],
+              onChanged: (v) => setState(() => productId = v),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('move_qty'),
+                  controller: qty,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: '${widget.kind == 'count' ? 'On the shelf' : 'Quantity'} (${p?.unit ?? 'L / kg'})'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event),
+                label: Text(fmtDateDisplay(date)),
+                onPressed: () async {
+                  final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
+                  if (d != null) setState(() => date = toDateStr(d));
+                },
+              ),
+            ]),
+            if (widget.kind == 'count' && book != null && p != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Book stock on ${fmtDateDisplay(date)}: ${fmtQty(book, p.unit)}${counted == null ? '' : ' -- difference ${counted - book > 0 ? '+' : ''}${fmtQty(counted - book, p.unit)}'}',
+                  style: TextStyle(color: counted == null || (counted - book).abs() < 0.0005 ? NaniniColors.muted : NaniniColors.red, fontWeight: FontWeight.w600),
+                ),
+              ),
+            if (widget.kind == 'received') ...[
+              const SizedBox(height: 12),
+              TextField(controller: supplier, decoration: const InputDecoration(labelText: 'Supplier')),
+              const SizedBox(height: 12),
+              TextField(controller: invoice, decoration: const InputDecoration(labelText: 'Invoice / delivery note no.')),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.event),
+                  onPressed: () async {
+                    final d = await pickDate(context, initialDate: parseDateStr(ordered ?? date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)), helpText: 'Order date');
+                    if (d != null) setState(() => ordered = toDateStr(d));
+                  },
+                  label: Text(ordered == null ? 'Order date' : 'Ordered ${fmtDateDisplay(ordered)}'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: TextField(controller: batch, decoration: const InputDecoration(labelText: 'Batch no.'))),
+                const SizedBox(width: 12),
+                OutlinedButton(
+                  onPressed: () async {
+                    final d = await pickDate(context, initialDate: parseDateStr(expiry) ?? DateTime.now().add(const Duration(days: 365)), firstDate: DateTime(2020), lastDate: DateTime(2040), helpText: 'Expiry date');
+                    if (d != null) setState(() => expiry = toDateStr(d));
+                  },
+                  child: Text(expiry == null ? 'Expiry date' : 'Expires ${fmtDateDisplay(expiry)}'),
+                ),
+              ]),
+            ],
+            const SizedBox(height: 12),
+            TextField(controller: doneBy, decoration: InputDecoration(labelText: widget.kind == 'count' ? 'Counted by' : 'Who')),
+            const SizedBox(height: 12),
+            TextField(controller: notes, decoration: InputDecoration(labelText: widget.kind == 'disposed' ? 'Why (expired, returned to supplier, spilled...)' : 'Notes')),
+          ]),
+        ),
+      ),
+      actions: [
+        if (widget.existing != null)
+          TextButton(
+            onPressed: () async {
+              if (!await confirmDialog(context, message: 'Remove this ${title.toLowerCase()}?', confirmLabel: 'Remove', danger: true)) return;
+              if (!context.mounted) return;
+              if (await trySave(context, () => widget.data.repo.deleteMove(widget.existing!.id)) && context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Remove', style: TextStyle(color: NaniniColors.red)),
+          ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('move_save'),
+          onPressed: () async {
+            final q = parseNum(qty.text);
+            if (productId == null || q == null || q < 0 || (q == 0 && widget.kind != 'count')) {
+              await showProblem(context, 'Pick the product and type the quantity.');
+              return;
+            }
+            String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+            final ok = await trySave(
+                context,
+                () => widget.data.repo.saveMove(StockMove(
+                      id: widget.existing?.id ?? '',
+                      farmId: widget.farmId,
+                      productId: productId!,
+                      date: date,
+                      kind: widget.kind,
+                      quantity: q,
+                      supplier: t(supplier),
+                      invoiceNo: t(invoice),
+                      batchNo: t(batch),
+                      expiryDate: expiry,
+                      doneBy: t(doneBy),
+                      notes: t(notes),
+                      orderDate: widget.kind == 'received' ? ordered : null,
+                    )));
+            if (ok && context.mounted) Navigator.pop(context);
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The chemicals or fertilizers (every farm uses the same list).
+class ProductsPage extends StatelessWidget {
+  const ProductsPage({super.key, required this.data, required this.kind});
+  final ProductionData data;
+  final String kind;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: data,
+        builder: (context, _) {
+          final list = data.products.where((p) => p.kind == kind).toList();
+          return Scaffold(
+            appBar: NaniniAppBar(
+              title: kind == 'chemical' ? 'Chemicals' : 'Fertilizers',
+              actions: [
+                if (kind == 'chemical')
+                  IconButton(
+                    tooltip: 'Print the approved chemicals list',
+                    icon: const Icon(Icons.print_outlined),
+                    onPressed: () => runOnce('production.approved_pdf', () => showPdfPreview(context, () => buildApprovedChemicals(data: data), landscape: true, title: 'Approved chemicals')),
+                  ),
+              ],
+            ),
+            floatingActionButton: FloatingActionButton.extended(
+              key: const Key('product_add'),
+              onPressed: () => showProductForm(context, data, kind: kind),
+              icon: const Icon(Icons.add),
+              label: Text(kind == 'chemical' ? 'Add chemical' : 'Add fertilizer'),
+            ),
+            body: ListView(
+              padding: const EdgeInsets.only(bottom: 90),
+              children: [
+                for (final p in list)
+                  ListTile(
+                    title: Text(p.name, style: TextStyle(color: p.active ? null : NaniniColors.muted)),
+                    subtitle: Text([
+                      if ((p.activeIngredient ?? '').isNotEmpty) p.activeIngredient!,
+                      if ((p.nutrients ?? '').isNotEmpty) p.nutrients!,
+                      if (p.nPct != null || p.pPct != null || p.kPct != null) 'N ${fmtPct(p.nPct)} P ${fmtPct(p.pPct)} K ${fmtPct(p.kPct)}',
+                      if (p.organic != null) p.organic! ? 'organic' : 'inorganic',
+                      if ((p.registrationNo ?? '').isNotEmpty) 'Reg. ${p.registrationNo}',
+                      if ((p.crops ?? '').isNotEmpty) 'for ${p.crops}',
+                      if (p.phiDays != null) 'PHI ${p.phiDays} days',
+                      if (p.reiHours != null) 'REI ${p.reiHours} h',
+                      'per ${p.unit}',
+                      if (!p.active) 'not used any more',
+                    ].join(' · ')),
+                    onTap: () => showProductForm(context, data, kind: kind, existing: p),
+                  ),
+                if (list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('None yet.', style: TextStyle(color: NaniniColors.muted))),
+              ],
+            ),
+          );
+        },
+      );
+}
+
+Future<void> showProductForm(BuildContext context, ProductionData data, {required String kind, AgroProduct? existing}) =>
+    showDialog<void>(context: context, builder: (_) => _ProductForm(data: data, kind: kind, existing: existing));
+
+class _ProductForm extends StatefulWidget {
+  const _ProductForm({required this.data, required this.kind, this.existing});
+  final ProductionData data;
+  final String kind;
+  final AgroProduct? existing;
+  @override
+  State<_ProductForm> createState() => _ProductFormState();
+}
+
+class _ProductFormState extends State<_ProductForm> {
+  late final name = TextEditingController(text: widget.existing?.name ?? '');
+  late final ingredient = TextEditingController(text: widget.existing?.activeIngredient ?? '');
+  late final reg = TextEditingController(text: widget.existing?.registrationNo ?? '');
+  late final phi = TextEditingController(text: widget.existing?.phiDays?.toString() ?? '');
+  late final rei = TextEditingController(text: widget.existing?.reiHours?.toString() ?? '');
+  late final nutrients = TextEditingController(text: widget.existing?.nutrients ?? '');
+  late final notes = TextEditingController(text: widget.existing?.notes ?? '');
+  late final crops = TextEditingController(text: widget.existing?.crops ?? '');
+  late final nPct = TextEditingController(text: _pct(widget.existing?.nPct));
+  late final pPct = TextEditingController(text: _pct(widget.existing?.pPct));
+  late final kPct = TextEditingController(text: _pct(widget.existing?.kPct));
+  late bool? organic = widget.existing?.organic;
+  static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
+  late String unit = widget.existing?.unit ?? (widget.kind == 'fertilizer' ? 'kg' : 'L');
+  late bool active = widget.existing?.active ?? true;
+  bool get chem => widget.kind == 'chemical';
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.existing == null ? (chem ? 'New chemical' : 'New fertilizer') : 'Change ${widget.existing!.name}'),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(key: const Key('product_name'), controller: name, decoration: const InputDecoration(labelText: 'Trade name')),
+              const SizedBox(height: 12),
+              if (chem) ...[
+                TextField(controller: ingredient, decoration: const InputDecoration(labelText: 'Active ingredient(s) / beneficial organism')),
+                const SizedBox(height: 12),
+                TextField(controller: crops, decoration: const InputDecoration(labelText: 'Registered for the crops (on the label)')),
+                const SizedBox(height: 12),
+              ] else ...[
+                TextField(controller: nutrients, decoration: const InputDecoration(labelText: 'Nutrients (e.g. 2:3:4 (30), LAN 28% N)')),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: TextField(key: const Key('product_n'), controller: nPct, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'N %'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: TextField(controller: pPct, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'P %'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: TextField(controller: kPct, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'K %'))),
+                ]),
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('kg N, P and K in 100 kg (or 100 L) -- for the monthly N, P, K totals.', style: TextStyle(color: NaniniColors.muted, fontSize: 12)),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  const Text('Type'),
+                  const SizedBox(width: 12),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    emptySelectionAllowed: true,
+                    style: SegmentedButton.styleFrom(selectedBackgroundColor: NaniniColors.rust, selectedForegroundColor: NaniniColors.paper),
+                    segments: const [ButtonSegment(value: true, label: Text('Organic')), ButtonSegment(value: false, label: Text('Inorganic'))],
+                    selected: {?organic},
+                    onSelectionChanged: (s) => setState(() => organic = s.firstOrNull),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+              ],
+              TextField(controller: reg, decoration: InputDecoration(labelText: chem ? 'Registration no. (Act 36, L-number)' : 'Registration no. (Act 36, K / B-number)')),
+              const SizedBox(height: 12),
+              Row(children: [
+                const Text('Measured in'),
+                const SizedBox(width: 12),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(selectedBackgroundColor: NaniniColors.rust, selectedForegroundColor: NaniniColors.paper),
+                  segments: const [ButtonSegment(value: 'L', label: Text('Litres')), ButtonSegment(value: 'kg', label: Text('kg'))],
+                  selected: {unit},
+                  onSelectionChanged: (s) => setState(() => unit = s.first),
+                ),
+              ]),
+              if (chem) ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: TextField(controller: phi, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Withholding period (PHI), days'))),
+                  const SizedBox(width: 12),
+                  Expanded(child: TextField(controller: rei, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Re-entry (REI), hours'))),
+                ]),
+              ],
+              const SizedBox(height: 12),
+              TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Still used'), value: active, onChanged: (v) => setState(() => active = v)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('product_save'),
+            onPressed: () async {
+              if (name.text.trim().isEmpty) {
+                await showProblem(context, 'Type the trade name.');
+                return;
+              }
+              String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+              final ok = await trySave(
+                  context,
+                  () => widget.data.repo.saveProduct(AgroProduct(
+                        id: widget.existing?.id ?? '',
+                        kind: widget.kind,
+                        name: name.text.trim(),
+                        activeIngredient: chem ? t(ingredient) : null,
+                        registrationNo: t(reg),
+                        unit: unit,
+                        phiDays: chem ? int.tryParse(phi.text.trim()) : null,
+                        reiHours: chem ? int.tryParse(rei.text.trim()) : null,
+                        nutrients: chem ? null : t(nutrients),
+                        notes: t(notes),
+                        active: active,
+                        crops: chem ? t(crops) : null,
+                        organic: chem ? null : organic,
+                        nPct: chem ? null : parseNum(nPct.text),
+                        pPct: chem ? null : parseNum(pPct.text),
+                        kPct: chem ? null : parseNum(kPct.text),
+                      )));
+              if (ok && context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      );
+}
+
+String fmtPct(double? v) => v == null ? '-' : '${v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString()}%';
+
+/// Asks for the period to print: this month by default. (from, to) as
+/// yyyy-mm-dd, or null when cancelled.
+Future<(String, String)?> pickPrintPeriod(BuildContext context) async {
+  final now = DateTime.now();
+  final r = await showDateRangePicker(
+    context: context,
+    firstDate: DateTime(2020),
+    lastDate: DateTime(now.year + 1, 12, 31),
+    initialDateRange: DateTimeRange(start: DateTime(now.year, now.month), end: DateTime(now.year, now.month, now.day)),
+    helpText: 'Period to print',
+  );
+  return r == null ? null : (toDateStr(r.start), toDateStr(r.end));
+}

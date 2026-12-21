@@ -42,6 +42,11 @@ abstract final class CaptureModule {
   /// an account, then sent to Xero as spend money from Petty Cash.
   static const cashSlip = 'cash_slip';
 
+  /// A spray or fertilizer application on a field, block or nethouse --
+  /// approved in the hub's Production (its GLOBALG.A.P. records).
+  static const spray = 'spray';
+  static const fertilizer = 'fertilizer';
+
   static const dieselModules = [dieselUsage, dieselPurchase];
   static const hoursModules = [hours, kg, payCheck, timesheet];
   static const tuckshopModules = [tuckshop, fridgeSheet];
@@ -49,6 +54,7 @@ abstract final class CaptureModule {
   static const employeeModules = [employee, workGroups];
   static const supplierModules = [supplierDoc];
   static const cashModules = [cashSlip];
+  static const productionModules = [spray, fertilizer];
 
   static String label(String module) => switch (module) {
         dieselUsage => 'Diesel used',
@@ -63,6 +69,8 @@ abstract final class CaptureModule {
         timesheet => 'Timesheet photo',
         fridgeSheet => 'Fridge sheet photo',
         cashSlip => 'Cash slip',
+        spray => 'Spray application',
+        fertilizer => 'Fertilizer application',
         _ => module,
       };
 }
@@ -78,11 +86,14 @@ abstract final class CaptureTask {
 
   /// Photograph suppliers' invoices, credit notes and statements.
   static const suppliers = 'suppliers';
+
+  /// Spray and fertilizer applications (Production).
+  static const production = 'production';
   /// Not [payslips] or [employees] any more: tariff, loan, rent, UIF, extra
   /// pay and hours are changed in the hub (Employees > Summary: tap the
   /// worker), and workers added, changed or marked as left there too
   /// (Employees > List).
-  static const all = [diesel, packaging, hours, tuckshop, suppliers];
+  static const all = [diesel, packaging, hours, tuckshop, suppliers, production];
 
   static String label(String task) => switch (task) {
         diesel => 'Diesel',
@@ -92,6 +103,7 @@ abstract final class CaptureTask {
         employees => 'Employee details',
         payslips => 'Payslips',
         suppliers => 'Suppliers',
+        production => 'Spray & fertilizer',
         _ => task,
       };
 }

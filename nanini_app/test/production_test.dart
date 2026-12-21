@@ -1,0 +1,313 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:nanini_app/capture_app/capture_store.dart';
+import 'package:nanini_app/capture_app/flows/production_flow.dart';
+import 'package:nanini_app/capture_app/ref_data.dart';
+import 'package:nanini_app/features/capture/capture_models.dart';
+import 'package:nanini_app/features/capture/captured_review_screen.dart' show captureDetailLines;
+import 'package:nanini_app/features/employees/employees_models.dart';
+import 'package:nanini_app/features/production/application_form.dart';
+import 'package:nanini_app/features/production/production_data.dart';
+import 'package:nanini_app/features/production/production_home_screen.dart';
+import 'package:nanini_app/features/production/production_models.dart';
+import 'package:nanini_app/features/production/production_pdf.dart';
+import 'package:nanini_app/features/production/production_repository.dart';
+import 'package:nanini_app/features/production/stock_tab.dart';
+import 'package:nanini_app/theme/nanini_theme.dart';
+import 'package:provider/provider.dart';
+
+// Made-up farm, blocks, products and people.
+final _blocks = [
+  ProductionBlock(id: 'b1', farmId: 'f1', name: 'Block 3', kind: 'block', areaHa: 2),
+  ProductionBlock(id: 'b2', farmId: 'f1', name: 'Nethouse 1', kind: 'nethouse', areaHa: 0.5),
+];
+final _plantings = [Planting(id: 'pl1', blockId: 'b1', crop: 'Peppers', variety: 'Test Red', plantedOn: '2026-09-01', seedSource: 'Test Nursery', seedBatch: 'B-77')];
+final _products = [
+  AgroProduct(id: 'c1', kind: 'chemical', name: 'Testacide 500 SC', activeIngredient: 'testazole 500 g/L', registrationNo: 'L0001', unit: 'L', phiDays: 7, reiHours: 24, crops: 'Peppers, tomatoes'),
+  AgroProduct(id: 'c2', kind: 'chemical', name: 'Weedaway', unit: 'L', phiDays: 14, crops: 'Maize'),
+  AgroProduct(id: 'fz1', kind: 'fertilizer', name: 'LAN 28', unit: 'kg', nPct: 28, organic: false),
+  AgroProduct(id: 'fz2', kind: 'fertilizer', name: '2:3:4 (30)', unit: 'kg', nPct: 6.7, pPct: 10, kPct: 13.3, organic: false),
+];
+
+ProductionData _data({List<AgroApplication> apps = const [], List<StockMove> moves = const []}) => ProductionData(listen: false)
+  ..set(
+    farms: [Farm(id: 'f1', name: 'Testfarm')],
+    employees: [Employee(id: 'e1', firstName: 'Anna', lastName: 'Test', farmId: 'f1')],
+    blocks: _blocks,
+    plantings: _plantings,
+    products: _products,
+    moves: moves,
+    applications: apps,
+  );
+
+AgroApplication _spray({String id = 'a1', String date = '2026-12-10', String? endDate, String? harvestDate, double qty = 3}) => AgroApplication(
+      id: id,
+      kind: 'spray',
+      farmId: 'f1',
+      blockId: 'b1',
+      plantingId: 'pl1',
+      date: date,
+      endDate: endDate,
+      startTime: '07:30',
+      endTime: '09:00',
+      areaHa: 2,
+      waterL: 1000,
+      target: 'Aphids',
+      equipment: 'Boom sprayer',
+      operatorName: 'Anna Test',
+      recommendedBy: 'T. Adviser',
+      weather: 'Calm, 24 C',
+      safetyWear: '1,2,5',
+      harvestDate: harvestDate,
+      products: [AppProduct(applicationId: id, productId: 'c1', quantity: qty, batchNo: 'X1')],
+    );
+
+AgroApplication _fert(String id, String date, List<(String, double)> lines) => AgroApplication(
+      id: id,
+      kind: 'fertilizer',
+      farmId: 'f1',
+      blockId: 'b1',
+      plantingId: 'pl1',
+      date: date,
+      areaHa: 2,
+      method: 'Broadcast',
+      operatorName: 'Anna Test',
+      recommendedBy: 'T. Adviser',
+      products: [for (final (p, q) in lines) AppProduct(applicationId: id, productId: p, quantity: q)],
+    );
+
+int _pages(List<int> bytes) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(bytes)).length;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('A drawn 100 m x 100 m block is 1 ha', () {
+    // ~100 m: 0.0009 degrees of latitude; longitude scaled at -23.9.
+    const lat = -23.9, lng = 29.45;
+    final dLat = 100 / 111320, dLng = 100 / (111320 * 0.9143);
+    final square = [const LatLng(lat, lng), LatLng(lat + dLat, lng), LatLng(lat + dLat, lng + dLng), LatLng(lat, lng + dLng)];
+    expect(polygonAreaHa(square), closeTo(1, 0.02));
+    expect(pointInPolygon(LatLng(lat + dLat / 2, lng + dLng / 2), square), isTrue);
+    expect(pointInPolygon(LatLng(lat - dLat, lng), square), isFalse);
+  });
+
+  test('Stock card: received less sprayed, a count sets the balance and shows the difference', () {
+    final moves = [
+      StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10, orderDate: '2026-11-25'),
+      StockMove(id: 'm2', farmId: 'f1', productId: 'c1', date: '2026-12-15', kind: 'count', quantity: 6),
+    ];
+    final card = stockCard('f1', 'c1', moves, [_spray()]);
+    expect([for (final l in card) l.balance], [10, 7, 6]);
+    expect(card.last.difference, -1);
+    final shed = shedStock('f1', 'chemical', _products, moves, [_spray()]);
+    expect(shed.firstWhere((s) => s.product.id == 'c1').book, 6);
+  });
+
+  test('Withholding counts from the last spray day; harvest inside it is flagged', () {
+    final products = {for (final p in _products) p.id: p};
+    expect(earliestHarvest(_spray(), products), '2026-12-17');
+    expect(earliestHarvest(_spray(endDate: '2026-12-12'), products), '2026-12-19');
+    expect(reEntryHours(_spray(), products), 24);
+    expect(withholdingOn('b1', '2026-12-15', [_spray()], products), hasLength(1));
+    expect(withholdingOn('b1', '2026-12-17', [_spray()], products), isEmpty);
+    expect(withholdingOn('b2', '2026-12-15', [_spray()], products), isEmpty);
+    expect(_spray().safetyNumbers, [1, 2, 5]);
+  });
+
+  test('N, P and K from the fertilizer analysis', () {
+    final products = {for (final p in _products) p.id: p};
+    final k = nutrientsKg(_fert('f', '2026-12-01', [('fz1', 100), ('fz2', 200)]), products);
+    expect(k.n, closeTo(28 + 13.4, 0.001));
+    expect(k.p, closeTo(20, 0.001));
+    expect(k.k, closeTo(26.6, 0.001));
+  });
+
+  test('A spray captured on the phone becomes an application with its rate and safety wear', () {
+    final e = CaptureEntry(
+      id: 'ce1',
+      module: CaptureModule.spray,
+      summary: 'Spray',
+      capturedAt: DateTime(2026, 12, 10),
+      deviceName: 'Test phone',
+      payload: {
+        'block_id': 'b1',
+        'block_name': 'Block 3',
+        'crop': 'Peppers',
+        'date': '2026-12-10',
+        'target': 'Aphids',
+        'water_l': 800,
+        'safety_wear': '1,5,6',
+        'employee_id': 'e1',
+        'employee_name': 'Anna Test',
+        'products': [
+          {'product_id': 'c1', 'product_name': 'Testacide 500 SC', 'unit': 'L', 'quantity': 4},
+        ],
+      },
+    );
+    final a = applicationFromCapture(e, blocks: _blocks, plantings: _plantings, products: _products);
+    expect(a.kind, 'spray');
+    expect(a.plantingId, 'pl1');
+    expect(a.safetyNumbers, [1, 5, 6]);
+    expect(a.products.single.rate, 2);
+    expect(a.products.single.rateUnit, 'L/ha');
+    expect(a.captureEntryId, 'ce1');
+    final lines = captureDetailLines(e);
+    expect(lines, contains('Testacide 500 SC: 4 L'));
+    expect(lines, contains('Safety wear: Goggles, Gloves, Boots'));
+  });
+
+  test('The printed records: spraying record, fertilizer record with month totals, stock sheets, approved list', () async {
+    final data = _data(
+      apps: [
+        _spray(harvestDate: '2026-12-20'),
+        _spray(id: 'a2', date: '2026-12-12', qty: 2),
+        _fert('f1a', '2026-11-20', [('fz1', 100)]),
+        _fert('f1b', '2026-12-01', [('fz1', 100), ('fz2', 200)]),
+      ],
+      moves: [
+        StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-11-01', kind: 'received', quantity: 10, orderDate: '2026-10-28', invoiceNo: 'INV1'),
+        StockMove(id: 'm2', farmId: 'f1', productId: 'fz1', date: '2026-11-01', kind: 'received', quantity: 500),
+        StockMove(id: 'm3', farmId: 'f1', productId: 'c1', date: '2026-12-15', kind: 'count', quantity: 5),
+      ],
+    );
+    final out = Platform.environment['PRODUCTION_OUT'];
+    Future<int> save(String name, Future<dynamic> doc) async {
+      final bytes = await (await doc).save() as List<int>;
+      if (out != null) File('$out/$name.pdf').writeAsBytesSync(bytes);
+      return _pages(bytes);
+    }
+
+    expect(await save('spray', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-12-01', to: '2026-12-31')), 1);
+    expect(await save('fertilizer', buildFertilizerRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-11-01', to: '2026-12-31')), 1);
+    // A sheet per product that had stock: Testacide and LAN.
+    expect(await save('chem_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'chemical', from: '2026-12-01', to: '2026-12-31')), 1);
+    expect(await save('fert_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'fertilizer', from: '2026-11-01', to: '2026-12-31')), 2);
+    expect(await save('approved', buildApprovedChemicals(data: data)), 1);
+    // Nothing in the period: still one sheet, saying so.
+    expect(await save('none', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2025-01-01', to: '2025-01-31')), 1);
+    expect(ProductionDocs.spray, 'REC-FV-32.02');
+  });
+
+  Future<void> pumpHub(WidgetTester tester, Widget child) async {
+    tester.view.physicalSize = const Size(1600, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: Scaffold(body: child)));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Spray tab: the month\'s sprays and the ones without a harvest date', (tester) async {
+    final data = _data(apps: [_spray(date: toMonthDay(0)), _spray(id: 'a2', date: toMonthDay(0), harvestDate: toMonthDay(0))]);
+    await pumpHub(tester, RegisterTab(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'spray'));
+    expect(find.textContaining('Block 3'), findsNWidgets(2));
+    expect(find.text('1 spray has no actual harvest date yet.'), findsOneWidget);
+    expect(find.byKey(const Key('print_spray')), findsOneWidget);
+  });
+
+  testWidgets('Stock tab: the shed\'s products with their book stock', (tester) async {
+    final data = _data(apps: [_spray()], moves: [StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10)]);
+    await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
+    expect(find.text('Testacide 500 SC'), findsOneWidget);
+    expect(find.textContaining('7 L'), findsWidgets);
+  });
+
+  testWidgets('Spray form: the safety wear is needed; the label check warns for a crop not on it', (tester) async {
+    final data = _data();
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'spray', farmId: 'f1', blockId: 'b1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Weedaway').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('app_qty_0')), '2');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not registered for Peppers'), findsOneWidget);
+    expect(find.textContaining('Withholding period: harvest from'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('app_operator')), 'Anna Test');
+    await tester.ensureVisible(find.byKey(const Key('app_save')));
+    await tester.tap(find.byKey(const Key('app_save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('the safety wear'), findsOneWidget);
+  });
+
+  testWidgets('Phone: a spray with two chemicals, safety wear and who sprayed', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final store = CaptureStore.forTest(RefData(
+      farms: const [RefItem('f1', 'Testfarm')],
+      people: const [RefPerson(id: 'e1', name: 'Anna Test', farmId: 'f1')],
+      groups: const [],
+      tanks: const [],
+      vehicles: const [],
+      activities: const [],
+      shopItems: const [],
+      blocks: const [RefBlock(id: 'b1', name: 'Block 3', farmId: 'f1', kind: 'block', crop: 'Peppers Test Red', plantingId: 'pl1')],
+      agroProducts: const [RefAgroProduct(id: 'c1', name: 'Testacide 500 SC', kind: 'chemical'), RefAgroProduct(id: 'c2', name: 'Weedaway', kind: 'chemical'), RefAgroProduct(id: 'fz1', name: 'LAN 28', kind: 'fertilizer', unit: 'kg')],
+    ));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: ProductionFlow())));
+    await tester.pumpAndSettle();
+    Future<void> tap(String t) async {
+      final f = find.text(t, findRichText: true);
+      await tester.ensureVisible(f.first);
+      await tester.tap(f.first);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('SPRAY (CHEMICAL)');
+    await tap('TODAY');
+    await tap('Block 3');
+    // Only chemicals for a spray.
+    expect(find.text('LAN 28'), findsNothing);
+    await tap('Testacide 500 SC');
+    await tap('4');
+    await tap('NEXT');
+    await tap('YES, ADD ANOTHER');
+    await tap('Weedaway');
+    await tap('1');
+    await tap(',');
+    await tap('5');
+    await tap('NEXT');
+    expect(find.text('Testacide 500 SC: 4 L'), findsOneWidget);
+    await tap('NO, THAT IS ALL');
+    await tester.enterText(find.byType(TextField), 'Aphids');
+    await tap('NEXT');
+    await tap('6');
+    await tap('0');
+    await tap('0');
+    await tap('NEXT');
+    await tap('NEXT');
+    // Safety wear is needed.
+    expect(find.text('What safety wear was worn?'), findsOneWidget);
+    expect(find.text('Tap the safety wear that was worn'), findsOneWidget);
+    ScaffoldMessenger.of(tester.element(find.byType(ProductionFlow))).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tap('1. GOGGLES');
+    await tap('5. GLOVES');
+    await tap('NEXT');
+    await tap('Anna Test');
+    expect(find.text('Is this right?'), findsOneWidget);
+    await tap('SAVE');
+    expect(find.text('SAVED'), findsOneWidget);
+    final e = store.queue.single;
+    expect(e.module, CaptureModule.spray);
+    expect(e.payload['block_id'], 'b1');
+    expect(e.payload['planting_id'], 'pl1');
+    expect(e.payload['safety_wear'], '1,5');
+    expect(e.payload['water_l'], 600);
+    expect(e.payload['employee_id'], 'e1');
+    expect([for (final l in e.payload['products'] as List) (l as Map)['quantity']], [4, 1.5]);
+  });
+}
+
+/// A day in the current month (so the Spray tab, which opens on this month, shows it).
+String toMonthDay(int _) {
+  final n = DateTime.now();
+  return '${n.year}-${n.month.toString().padLeft(2, '0')}-01';
+}

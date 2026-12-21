@@ -10,6 +10,7 @@ import 'capture_widgets.dart';
 import 'flows/delivery_flow.dart';
 import 'flows/diesel_flow.dart';
 import 'flows/hours_flow.dart';
+import 'flows/production_flow.dart';
 import 'flows/cash_slip_flow.dart';
 import 'flows/supplier_flow.dart';
 import 'flows/tuckshop_flow.dart';
@@ -123,6 +124,7 @@ class CaptureHomeScreen extends StatelessWidget {
       if (store.tasks.contains(CaptureTask.packaging)) ('📦', 'PACKAGING', NaniniColors.amber, (_) => const DeliveryFlow()),
       if (store.tasks.contains(CaptureTask.hours)) ('🕒', 'HOURS', NaniniColors.green, (_) => const HoursFlow()),
       if (store.tasks.contains(CaptureTask.tuckshop)) ('🛒', 'TUCK SHOP', NaniniColors.rustDark, (_) => const TuckshopFlow()),
+      if (store.tasks.contains(CaptureTask.production)) ('🌱', 'SPRAY & FERTILIZER', NaniniColors.green, (_) => const ProductionFlow()),
       // A filled-in fridge sheet (wors, chicken pieces): a photo of each page.
       if (store.tasks.contains(CaptureTask.suppliers)) ('🧾', 'SUPPLIERS', NaniniColors.amber, (_) => const SupplierFlow()),
       // A till slip paid from the petty cash: a photo, the shop, total, VAT and what for.

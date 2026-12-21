@@ -15,6 +15,7 @@ import '../delivery/delivery_home_screen.dart';
 import '../truck/truck_home_screen.dart';
 import '../game_breeding/game_breeding_home_screen.dart';
 import '../hunting/hunting_home_screen.dart';
+import '../production/production_home_screen.dart';
 import 'financials_screen.dart';
 import 'hub_tile.dart';
 import 'rifle_icon.dart';
@@ -49,6 +50,7 @@ class HubScreen extends StatelessWidget {
     _ModuleTile('truck', '🚚', 'Truck', (_) => const TruckHomeScreen()),
     _ModuleTile('buffalo', '🐃', 'Buffalo', (_) => const GameSpeciesHomeScreen(species: 'Buffalo')),
     _ModuleTile('hunting', '', 'Hunting', (_) => const HuntingHomeScreen(), icon: const RifleIcon()),
+    _ModuleTile('production', '🌱', 'Production', (_) => const ProductionHomeScreen()),
   ];
 
   @override
