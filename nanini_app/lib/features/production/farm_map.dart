@@ -13,10 +13,11 @@ import 'production_models.dart';
 const kFarmMapStart = LatLng(-23.9, 29.45);
 
 /// Where each farm is (a point on it), by its name: the map opens there
-/// until the farm's blocks are drawn. Only the farms given so far.
+/// until the farm's blocks are drawn.
 const kFarmPoints = <String, LatLng>{
   'limpopodraai': LatLng(-23.355041661264437, 27.578083324438964),
   'haaskraal': LatLng(-22.915568686018542, 28.09370030110356),
+  'doornbult': LatLng(-23.790491850960464, 29.440924096864556),
 };
 
 /// The point to open [farmName]'s map on, or null when it isn't known.
