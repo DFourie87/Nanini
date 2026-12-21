@@ -195,6 +195,7 @@ void main() {
   test('Each farm\'s map opens on the farm (when its point is known)', () {
     expect(farmPoint('Limpopodraai'), const LatLng(-23.355041661264437, 27.578083324438964));
     expect(farmPoint('Farm Limpopodraai - Stockpoort'), isNotNull);
+    expect(farmPoint('Haaskraal'), const LatLng(-22.915568686018542, 28.09370030110356));
     expect(farmPoint('Testfarm'), isNull);
   });
 

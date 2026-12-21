@@ -16,6 +16,7 @@ const kFarmMapStart = LatLng(-23.9, 29.45);
 /// until the farm's blocks are drawn. Only the farms given so far.
 const kFarmPoints = <String, LatLng>{
   'limpopodraai': LatLng(-23.355041661264437, 27.578083324438964),
+  'haaskraal': LatLng(-22.915568686018542, 28.09370030110356),
 };
 
 /// The point to open [farmName]'s map on, or null when it isn't known.
