@@ -205,6 +205,7 @@ class AgroProduct {
     this.pPct,
     this.kPct,
     this.elements = const {},
+    this.supplier,
   });
   final String id;
 
@@ -246,6 +247,9 @@ class AgroProduct {
   /// elements), each in kg per 100 of its unit, like N, P and K.
   final Map<String, double> elements;
 
+  /// The supplier whose invoices it came from (docs/sql/production_invoice_items.sql).
+  final String? supplier;
+
   /// The elements besides N, P and K, as on fertilizer labels.
   static const otherElements = ['Ca', 'Mg', 'S', 'Zn', 'B', 'Fe', 'Mn', 'Cu', 'Mo'];
 
@@ -281,6 +285,7 @@ class AgroProduct {
           for (final e in ((j['elements'] as Map?) ?? const {}).entries)
             if (e.value is num) e.key as String: (e.value as num).toDouble(),
         },
+        supplier: j['supplier'] as String?,
       );
 
   Map<String, dynamic> toRow() => {
@@ -300,6 +305,7 @@ class AgroProduct {
         'p_pct': pPct,
         'k_pct': kPct,
         'elements': elements.isEmpty ? null : elements,
+        'supplier': supplier,
       };
 }
 

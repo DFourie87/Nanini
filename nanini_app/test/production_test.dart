@@ -204,6 +204,7 @@ void main() {
     expect(kg['Zn'], closeTo(1, 0.001));
     expect(kg['B'], closeTo(0.1, 0.001));
     final back = AgroProduct.fromJson({'id': 'zn', 'kind': 'fertilizer', 'name': 'Zinc mix', ...zinc.toRow()});
+    expect(AgroProduct.fromJson({'id': 'o1', 'kind': 'fertilizer', 'name': 'POTASSIUM SULPHATE GRAN 50KG', 'supplier': 'Omnia'}).toRow()['supplier'], 'Omnia');
     expect(back.elements, {'Zn': 5, 'B': 0.5});
   });
 
