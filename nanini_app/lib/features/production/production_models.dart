@@ -251,15 +251,18 @@ class AgroProduct {
   /// it is saved even when emptied.
   final bool phiColumn;
 
-  /// The withholding period for [crop]: its own on the label, else [phiDays].
+  /// The withholding period for [crop]: its own on the label (the longest
+  /// when it matches more than one, e.g. Peppers: baby and green peppers),
+  /// else [phiDays].
   int? phiFor(String? crop) {
-    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), ' ').trim().replaceAll(RegExp(r'(es|s)$'), '');
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim().replaceAll(RegExp(r'(es|s)$'), '');
     final c = norm(crop ?? '');
     if (c.isNotEmpty) {
-      for (final e in phiByCrop.entries) {
-        final k = norm(e.key);
-        if (k.isNotEmpty && (k.contains(c) || c.contains(k))) return e.value;
-      }
+      final hits = [
+        for (final e in phiByCrop.entries)
+          if (norm(e.key) case final k when k.isNotEmpty && (k.contains(c) || c.contains(k))) e.value,
+      ];
+      if (hits.isNotEmpty) return hits.reduce(math.max);
     }
     return phiDays;
   }

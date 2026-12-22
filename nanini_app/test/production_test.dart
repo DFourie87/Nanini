@@ -650,6 +650,9 @@ void phiTests() {
     expect(p.phiFor('Tomatoes'), 3);
     expect(p.phiFor('Cabbage'), 3);
     expect(p.phiFor('Peppers'), 21);
+    final actara = AgroProduct(id: 'ac', kind: 'chemical', name: 'Test 240 SC', phiByCrop: const {'Baby peppers (chillies, piquante peppers)': 45, 'Green peppers': 41, 'Tomatoes': 28});
+    expect(actara.phiFor('Peppers'), 45);
+    expect(actara.phiFor('Green peppers'), 41);
     expect(p.phiFor(null), 21);
     expect(p.phiByCropText, 'Potatoes 14, Tomatoes 3, Cabbage crops (Cruciferae) 3');
     expect(AgroProduct.parsePhiByCrop('Tomatoes 3, Potatoes 14 days; Cabbage crops (Cruciferae): 3'), {'Tomatoes': 3, 'Potatoes': 14, 'Cabbage crops (Cruciferae)': 3});
