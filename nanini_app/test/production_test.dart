@@ -461,6 +461,10 @@ void main() {
     expect(shedName('ALLBUFF-484SL-20L-ZA'), 'ALLBUFF-484SL-ZA');
     expect(shedName('KICKBACK 700 WP 5KG'), 'KICKBACK 700 WP');
     expect(shedName('Testacide 500 SC'), 'Testacide 500 SC');
+    expect(shedName('TESTURAN 100G 25KG'), 'TESTURAN 100G'); // the G is its name (granules)
+    expect(shedName('Testuran 100G'), 'Testuran 100G');
+    expect(shedName('TESTACE 750 SP 750G'), 'TESTACE 750 SP');
+    expect(productBaseName('TESTURAN 100G 25KG'), productBaseName('Testuran 100G'));
     final small = AgroProduct(id: 'g1', kind: 'chemical', name: 'GATSKOP 1L', unit: 'L');
     final big = AgroProduct(id: 'g20', kind: 'chemical', name: 'GATSKOP 20L', unit: 'L', labelPath: 'g20/l.pdf');
     final products = [..._products, small, big];
@@ -491,6 +495,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GATSKOP'), findsWidgets);
     expect(find.text('GATSKOP 20L'), findsNothing);
+  });
+
+  testWidgets('Chemical shed: the chemicals, then the foliar fertilizers', (tester) async {
+    final foliar = AgroProduct(id: 'ff', kind: 'chemical', name: 'Testfeed', unit: 'L', kPct: 5.67, elements: const {'Ca': 3.33});
+    final products = [..._products, foliar];
+    final data = ProductionData(listen: false)
+      ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: products, moves: const [], applications: const []);
+    await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
+    final chems = find.byKey(const Key('shed_group_Chemicals'));
+    final feeds = find.byKey(const Key('shed_group_Foliar fertilizers'));
+    expect(chems, findsOneWidget);
+    expect(feeds, findsOneWidget);
+    expect(find.text('Foliar fertilizers (1)'), findsOneWidget);
+    final feedTop = tester.getTopLeft(feeds).dy;
+    expect(tester.getTopLeft(chems).dy, lessThan(feedTop));
+    expect(tester.getTopLeft(find.text('Testfeed')).dy, greaterThan(feedTop));
+    for (final p in _products.where((p) => p.isChemical && p.active && p.inShed)) {
+      expect(tester.getTopLeft(find.text(shedName(p.name)).first).dy, lessThan(feedTop));
+    }
   });
 
   testWidgets('Spray form: the safety wear is needed; the label check warns for a crop not on it', (tester) async {

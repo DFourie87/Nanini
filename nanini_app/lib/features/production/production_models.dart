@@ -1069,11 +1069,20 @@ List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves
   return out;
 }
 
+final _packSize = RegExp(r'\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false);
+
+/// A G on the name's first number is its name, not grams ("ALVURAN 100G",
+/// granules): marked so the pack sizes leave it (as agro_strip_pack in
+/// docs/sql/production_invoice_items.sql).
+String _keepNameG(String name) =>
+    name.replaceFirstMapped(RegExp(r'^([^0-9]*\d+(?:[.,]\d+)?\s*)(g)(?![a-z])', caseSensitive: false), (m) => '${m[1]}\u0001${m[2]}');
+
 /// A product's name without its pack size, to compare (as agro_base_name in
 /// docs/sql/production_invoice_items.sql): "ALLBUFF-484SL-20L-ZA" ->
 /// "allbuff 484sl za".
-String productBaseName(String name) => name
-    .replaceAll(RegExp(r'\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false), ' ')
+String productBaseName(String name) => _keepNameG(name)
+    .replaceAll(_packSize, ' ')
+    .replaceAll('\u0001', '')
     .toLowerCase()
     .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
     .trim();
@@ -1081,8 +1090,9 @@ String productBaseName(String name) => name
 /// A chemical's name in the shed, without its pack size: "GATSKOP 20L" ->
 /// "GATSKOP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA".
 String shedName(String name) {
-  final s = name
-      .replaceAll(RegExp(r'\s*\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false), '')
+  final s = _keepNameG(name)
+      .replaceAll(RegExp(r'\s*' + _packSize.pattern, caseSensitive: false), '')
+      .replaceAll('\u0001', '')
       .replaceAllMapped(RegExp(r'([-/_])\s*[-/_]+'), (m) => m.group(1)!)
       .replaceAll(RegExp(r'^[\s\-/_]+|[\s\-/_]+$'), '')
       .replaceAll(RegExp(r'\s+'), ' ');

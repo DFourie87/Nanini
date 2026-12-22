@@ -2,9 +2,9 @@
 
 Each label PDF goes to the "agro-labels" store and is linked to the
 chemicals it is for -- every pack size ("Bravo 720 SC - 20 L", "... - 5 L").
-Tapping the chemical in the shed then opens its label. Names that end in
--ZA (supplier codes, e.g. METRIBUZIN-480SC-20L-ZA) are left out: they may
-be another maker's product. A chemical that already has a label keeps it,
+Tapping the chemical in the shed then opens its label. Another maker's
+product of the same kind (Metribuzin-480SC, Paraquat-200SL, Allbuff-484SL)
+is left out. A chemical that already has a label keeps it,
 unless --replace. Safe to run again.
 
     cd C:\\Claude
@@ -35,10 +35,10 @@ LABELS = [
     ("acclima", r"acclima", None, True),
     ("ace 750", r"^ace 750", None, True),
     ("actara", r"^actara", None, True),
-    ("metribuzin", r"metribuzin", None, True),
+    ("metribuzin", r"^ag.?metribuzin", None, True),
     ("agadi", r"agadi", None, True),
     ("alexin", r"alexin", None, False),
-    ("allbuff", r"allbuff", None, True),
+    ("allbuff", r"^allbuff$", None, True),
     ("alvuran", r"alvuran", None, True),
     ("amicor", r"amicor", None, True),
     ("amistar_top", r"amistar.*top", None, True),
@@ -50,8 +50,8 @@ LABELS = [
     ("biocult", r"biocult", None, False),
     ("blist-a-sist", r"blist", None, True),
     ("bravo", r"bravo", None, True),
-    ("paraquat", r"paraquat", None, True),
-    ("abamectin", r"abamectin", None, True),
+    ("paraquat", r"^adama paraquat", None, True),
+    ("abamectin", r"^adama abamectin", None, True),
     ("agil_100", r"^agil", None, True),
     ("abashield", r"abashield", None, True),
     ("acephate", r"^acephate", None, True),

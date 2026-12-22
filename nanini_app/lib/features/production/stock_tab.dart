@@ -113,19 +113,31 @@ class _StockTabState extends State<StockTab> {
             child: Text('No ${kind == 'chemical' ? 'chemicals' : 'fertilizers'} yet: add them under ${kind == 'chemical' ? 'Chemicals' : 'Fertilizers'}, then capture what was received.',
                 style: const TextStyle(color: NaniniColors.muted)),
           ),
-        Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final r in rows)
-            SizedBox(
-              width: 300,
-              child: _StockCardTile(
-                row: r,
-                // A chemical: its label (the stock card from there or the
-                // tile's button); a fertilizer: its stock card.
-                onTap: r.product.isChemical ? () => openChemicalLabel(context, data, widget.farmId, r.product) : () => _openCard(r.product),
-                onStockCard: r.product.isChemical ? () => _openCard(r.product) : null,
+        // The chemical shed: the chemicals, then the foliar fertilizers.
+        for (final (title, group) in kind == 'chemical'
+            ? [('Chemicals', rows.where((r) => !r.product.isFoliarFeed).toList()), ('Foliar fertilizers', rows.where((r) => r.product.isFoliarFeed).toList())]
+            : [('', rows)])
+          if (group.isNotEmpty) ...[
+            if (title.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 8),
+                child: Text('$title (${group.length})', key: Key('shed_group_$title'), style: Theme.of(context).textTheme.titleMedium),
               ),
-            ),
-        ]),
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              for (final r in group)
+                SizedBox(
+                  width: 300,
+                  child: _StockCardTile(
+                    row: r,
+                    // A chemical: its label (the stock card from there or the
+                    // tile's button); a fertilizer: its stock card.
+                    onTap: r.product.isChemical ? () => openChemicalLabel(context, data, widget.farmId, r.product) : () => _openCard(r.product),
+                    onStockCard: r.product.isChemical ? () => _openCard(r.product) : null,
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 12),
+          ],
       ],
     );
   }

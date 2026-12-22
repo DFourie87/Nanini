@@ -162,20 +162,35 @@ end
 $$;
 
 -- A chemical's name without its pack sizes ("ACE 750 SP 750G" -> "ACE 750
--- SP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA", "ALVURAN 100G 25KG" ->
--- "ALVURAN"), as the chemical shed shows it: the packaging doesn't matter,
--- its sizes are one product.
+-- SP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA"): the packaging doesn't
+-- matter, its sizes are one product ("1LX12" too), and a supplier's "-ZA"
+-- at the end goes. A G on the name's first number with a
+-- pack size after it is its name, not grams: "ALVURAN 100G 25KG" ->
+-- "ALVURAN 100G" (but "BIOCULT MYCORRHIZAE WS 200G" -> "BIOCULT MYCORRHIZAE WS").
 create or replace function agro_strip_pack(p_name text)
 returns text language plpgsql immutable as $$
 declare
   v text;
 begin
-  v := regexp_replace(coalesce(p_name, ''), '[\s-]*(?<![0-9.,])\d+(?:[.,]\d+)?\s*(ml|ltr|lt|l|kg|g)(?![a-z])', '', 'gi');
+  -- Its first number's G is kept when a pack size follows (marked so the
+  -- pack sizes leave it).
+  v := regexp_replace(coalesce(p_name, ''), '^([^0-9]*\d+(?:[.,]\d+)?\s*)(g)(?![a-z])(?=.*\d\s*(ml|ltr|lt|l|kg|g)(?![a-z]))', '\1' || chr(1) || '\2', 'i');
+  v := regexp_replace(v, '[\s-]*(?<![0-9.,])\d+(?:[.,]\d+)?\s*(ml|ltr|lt|l|kg|g)(?:\s*x\s*\d+)?(?![a-z])', '', 'gi');
+  v := replace(v, chr(1), '');
+  -- The supplier's code at the end ("-ZA", "_za") isn't part of the name.
+  v := regexp_replace(v, '[\s_-]+za$', '', 'i');
   v := regexp_replace(v, '([-/_])\s*[-/_]+', '\1', 'g');
   v := regexp_replace(v, '^[\s/_-]+|[\s/_-]+$', '', 'g');
   v := regexp_replace(v, '\s+', ' ', 'g');
   return case when v = '' then p_name else v end;
 end
+$$;
+
+-- A name to compare: small letters and digits only ("Defender-250EC" =
+-- "Defender 250EC", "Flo-Bor" = "Flobor").
+create or replace function agro_name_key(p_name text)
+returns text language sql immutable as $$
+  select regexp_replace(lower(coalesce(p_name, '')), '[^a-z0-9]', '', 'g');
 $$;
 
 -- A chemical's name in the hub: no pack size, capital first letters.
@@ -185,8 +200,9 @@ returns text language sql immutable as $$
 $$;
 
 -- Makes an invoice item a product when it isn't one yet. A chemical goes
--- on the one of the same name without its pack size (its invoice name kept
--- with it, for the price), or is added under that name.
+-- on the one of the same name without its pack size (spaces, dashes and
+-- capitals aside), its invoice name kept with it for the price, or is
+-- added under that name.
 create or replace function agro_add_item(p_kind text, p_name text, p_supplier text)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -203,7 +219,7 @@ begin
   end if;
   v_base := agro_chem_name(p_name);
   select p.id into v_id from agro_products p
-   where p.kind = 'chemical' and lower(p.name) = lower(v_base) and p.unit = agro_item_unit(p_kind, p_name)
+   where p.kind = 'chemical' and agro_name_key(p.name) = agro_name_key(v_base) and p.unit = agro_item_unit(p_kind, p_name)
    order by p.created_at limit 1;
   if v_id is not null then
     update agro_products set other_names = array_append(other_names, p_name) where id = v_id;
