@@ -125,7 +125,7 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
   final products = data.productsById;
   final block = data.block(i.blockId);
   final planting = data.planting(i.plantingId);
-  final harvest = spray ? earliestHarvest(a, products) : null;
+  final harvest = spray ? earliestHarvest(a, products, crop: planting?.crop) : null;
   final rei = spray ? reEntryHours(a, products) : null;
   final area = i.areaHa ?? 0;
   final setup = !spray && i.method == 'Broadcast' && i.equipment == kViconRoM && area > 0;

@@ -623,6 +623,27 @@ void main() {
 
   instructionTests();
   pivotTests();
+  phiTests();
+}
+
+void phiTests() {
+  test('Withholding per crop: the planting\'s crop, else the product\'s PHI', () {
+    final p = AgroProduct(id: 'ab', kind: 'chemical', name: 'Testmectin 18 EW', unit: 'L', phiDays: 21, phiByCrop: const {'Potatoes': 14, 'Tomatoes': 3, 'Cabbage crops (Cruciferae)': 3});
+    expect(p.phiFor('Potato'), 14);
+    expect(p.phiFor('Tomatoes'), 3);
+    expect(p.phiFor('Cabbage'), 3);
+    expect(p.phiFor('Peppers'), 21);
+    expect(p.phiFor(null), 21);
+    expect(p.phiByCropText, 'Potatoes 14, Tomatoes 3, Cabbage crops (Cruciferae) 3');
+    expect(AgroProduct.parsePhiByCrop('Tomatoes 3, Potatoes 14 days; Cabbage crops (Cruciferae): 3'), {'Tomatoes': 3, 'Potatoes': 14, 'Cabbage crops (Cruciferae)': 3});
+    final a = AgroApplication(id: 'a', kind: 'spray', farmId: 'f1', blockId: 'b1', date: '2026-12-10', products: [AppProduct(productId: 'ab', quantity: 1)]);
+    expect(earliestHarvest(a, {'ab': p}, crop: 'Tomatoes'), '2026-12-13');
+    expect(earliestHarvest(a, {'ab': p}, crop: 'Potatoes'), '2026-12-24');
+    // Not sent until the database has the column; then always (so it can be emptied).
+    expect(p.toRow()['phi_by_crop'], isNotNull);
+    expect(AgroProduct(id: 'x', kind: 'chemical', name: 'X').toRow().containsKey('phi_by_crop'), isFalse);
+    expect(AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'X', 'phi_by_crop': {}}).toRow().containsKey('phi_by_crop'), isTrue);
+  });
 }
 
 void pivotTests() {

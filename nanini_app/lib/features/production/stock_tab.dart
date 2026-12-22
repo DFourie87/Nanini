@@ -553,7 +553,7 @@ class ProductsPage extends StatelessWidget {
                       if (p.organic != null) p.organic! ? 'organic' : 'inorganic',
                       if ((p.registrationNo ?? '').isNotEmpty) 'Reg. ${p.registrationNo}',
                       if ((p.crops ?? '').isNotEmpty) 'for ${p.crops}',
-                      if (p.phiDays != null) 'PHI ${p.phiDays} days',
+                      if (p.phiByCrop.isNotEmpty) 'PHI ${p.phiByCropText} days' else if (p.phiDays != null) 'PHI ${p.phiDays} days',
                       if (p.reiHours != null) 'REI ${p.reiHours} h',
                       'per ${p.unit}',
                       if (p.price != null) '${fmtRCents(p.price)}/${p.unit}',
@@ -589,6 +589,7 @@ class _ProductFormState extends State<_ProductForm> {
   late final ingredient = TextEditingController(text: widget.existing?.activeIngredient ?? '');
   late final reg = TextEditingController(text: widget.existing?.registrationNo ?? '');
   late final phi = TextEditingController(text: widget.existing?.phiDays?.toString() ?? '');
+  late final phiCrops = TextEditingController(text: widget.existing?.phiByCropText ?? '');
   late final rei = TextEditingController(text: widget.existing?.reiHours?.toString() ?? '');
   late final nutrients = TextEditingController(text: widget.existing?.nutrients ?? '');
   late final notes = TextEditingController(text: widget.existing?.notes ?? '');
@@ -701,7 +702,13 @@ class _ProductFormState extends State<_ProductForm> {
               ]),
               if (chem) ...[
                 const SizedBox(height: 12),
-                TextField(controller: phi, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Withholding period (PHI), days')),
+                TextField(
+                  key: const Key('product_phi_crops'),
+                  controller: phiCrops,
+                  decoration: const InputDecoration(labelText: 'Withholding per crop, days (e.g. Tomatoes 3, Potatoes 14)'),
+                ),
+                const SizedBox(height: 12),
+                TextField(controller: phi, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Withholding period (PHI), days -- other crops')),
                 const SizedBox(height: 12),
                 TextField(controller: rei, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Re-entry (REI), hours')),
               ],
@@ -760,6 +767,8 @@ class _ProductFormState extends State<_ProductForm> {
                         registrationNo: t(reg),
                         unit: unit,
                         phiDays: chem ? int.tryParse(phi.text.trim()) : null,
+                        phiByCrop: chem ? AgroProduct.parsePhiByCrop(phiCrops.text) : const {},
+                        phiColumn: widget.existing?.phiColumn ?? false,
                         reiHours: chem ? int.tryParse(rei.text.trim()) : null,
                         nutrients: chem && !foliar ? null : t(nutrients),
                         notes: t(notes),

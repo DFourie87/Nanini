@@ -182,7 +182,7 @@ class BlockPanel extends StatelessWidget {
     final products = data.productsById;
     final today = todayStr();
     // Still in a withholding period: the latest "harvest from" still to come.
-    final waits = [for (final a in apps) earliestHarvest(a, products)].whereType<String>().where((d) => d.compareTo(today) > 0).toList()..sort();
+    final waits = [for (final a in apps) earliestHarvest(a, products, crop: cropOf(data, a))].whereType<String>().where((d) => d.compareTo(today) > 0).toList()..sort();
     return Card(
       child: ListView(
         shrinkWrap: true,
@@ -351,7 +351,7 @@ class ApplicationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final products = data.productsById;
-    final harvest = earliestHarvest(app, products);
+    final harvest = earliestHarvest(app, products, crop: cropOf(data, app));
     final what = [for (final l in app.products) '${products[l.productId]?.name ?? '?'} ${fmtQty(l.quantity, products[l.productId]?.unit ?? '')}'].join(', ');
     final block = data.block(app.blockId);
     return ListTile(
@@ -587,7 +587,7 @@ class _PlantingFormState extends State<_PlantingForm> {
 /// GLOBALG.A.P.: no harvest inside a withholding period. When [day] is
 /// inside one on [blockId], says which spray and asks; true to go on.
 Future<bool> harvestAllowed(BuildContext context, ProductionData data, String blockId, String day) async {
-  final open = withholdingOn(blockId, day, data.applications, data.productsById);
+  final open = withholdingOn(blockId, day, data.applications, data.productsById, cropOf: (a) => cropOf(data, a));
   if (open.isEmpty) return true;
   final products = data.productsById;
   final (a, from) = open.first;

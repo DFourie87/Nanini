@@ -221,7 +221,7 @@ Future<pw.Document> buildSprayRegister({required ProductionData data, required S
             header,
             for (final a in apps)
               for (final (i, l) in (a.products.isEmpty ? [AppProduct(applicationId: a.id, productId: '', quantity: 0)] : a.products).indexed)
-                _sprayRow(a, l, products[l.productId], first: i == 0, products: products),
+                _sprayRow(a, l, products[l.productId], first: i == 0, products: products, crop: planting?.crop),
           ]),
       ],
     ));
@@ -229,10 +229,11 @@ Future<pw.Document> buildSprayRegister({required ProductionData data, required S
   return doc;
 }
 
-pw.TableRow _sprayRow(AgroApplication a, AppProduct l, AgroProduct? p, {required bool first, required Map<String, AgroProduct> products}) {
+pw.TableRow _sprayRow(AgroApplication a, AppProduct l, AgroProduct? p, {required bool first, required Map<String, AgroProduct> products, String? crop}) {
   final (q, total) = _quantity(a, l, p);
   final reg = (p?.registrationNo ?? '').isEmpty ? null : 'Reg. ${p!.registrationNo}';
-  final harvest = earliestHarvest(a, products);
+  final harvest = earliestHarvest(a, products, crop: crop);
+  final phi = p?.phiFor(crop);
   final late = a.harvestDate != null && harvest != null && a.harvestDate!.compareTo(harvest) < 0;
   return pw.TableRow(verticalAlignment: pw.TableCellVerticalAlignment.top, children: [
     first ? _cell(_dates(a), sub: _times(a)) : _cell(''),
@@ -241,7 +242,7 @@ pw.TableRow _sprayRow(AgroApplication a, AppProduct l, AgroProduct? p, {required
     _cell(q, sub: total),
     first ? _cell(a.target ?? '', sub: a.surplus == null ? null : 'Left-over mix: ${a.surplus}') : _cell(''),
     first ? _cell(a.equipment ?? '', sub: a.waterL == null ? null : '${fmtQty(a.waterL, 'L')} water') : _cell(''),
-    _cell(p?.phiDays == null ? '' : '${p!.phiDays}', center: true, sub: p?.reiHours == null ? null : 'REI ${p!.reiHours} h'),
+    _cell(phi == null ? '' : '$phi', center: true, sub: p?.reiHours == null ? null : 'REI ${p!.reiHours} h'),
     first ? _cell(a.safetyNumbers.join(', '), center: true) : _cell(''),
     first ? _cell(a.weather ?? '') : _cell(''),
     first ? _cell(a.operatorName ?? '') : _cell(''),
@@ -454,7 +455,7 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data, requir
               _cell(p.activeIngredient ?? ''),
               _cell(p.registrationNo ?? ''),
               _cell(p.crops ?? ''),
-              _cell(p.phiDays?.toString() ?? '', center: true),
+              _cell(p.phiByCrop.isNotEmpty ? p.phiByCropText : (p.phiDays?.toString() ?? ''), center: p.phiByCrop.isEmpty),
               _cell(p.reiHours?.toString() ?? '', center: true),
             ]),
         ]),

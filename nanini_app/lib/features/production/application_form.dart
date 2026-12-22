@@ -201,7 +201,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
     final plantings = blockId == null ? <Planting>[] : data.plantingsOf(blockId!);
     final products = _products;
     final draft = _build()!;
-    final harvest = earliestHarvest(draft, data.productsById);
+    final harvest = earliestHarvest(draft, data.productsById, crop: data.planting(plantingId)?.crop);
     final rei = reEntryHours(draft, data.productsById);
     final people = data.peopleOf(widget.farmId);
     return Scaffold(

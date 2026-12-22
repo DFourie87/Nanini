@@ -195,6 +195,8 @@ class AgroProduct {
     this.registrationNo,
     this.unit = 'L',
     this.phiDays,
+    this.phiByCrop = const {},
+    this.phiColumn = false,
     this.reiHours,
     this.nutrients,
     this.notes,
@@ -227,8 +229,39 @@ class AgroProduct {
   /// 'L' or 'kg'.
   final String unit;
 
-  /// Pre-harvest interval (withholding period), days.
+  /// Pre-harvest interval (withholding period), days -- for a crop not in
+  /// [phiByCrop].
   final int? phiDays;
+
+  /// The withholding period per crop, as on the label (e.g. Tomatoes 3,
+  /// Potatoes 14).
+  final Map<String, int> phiByCrop;
+
+  /// The database has phi_by_crop (docs/sql/production_phi_by_crop.sql run):
+  /// it is saved even when emptied.
+  final bool phiColumn;
+
+  /// The withholding period for [crop]: its own on the label, else [phiDays].
+  int? phiFor(String? crop) {
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), ' ').trim().replaceAll(RegExp(r'(es|s)$'), '');
+    final c = norm(crop ?? '');
+    if (c.isNotEmpty) {
+      for (final e in phiByCrop.entries) {
+        final k = norm(e.key);
+        if (k.isNotEmpty && (k.contains(c) || c.contains(k))) return e.value;
+      }
+    }
+    return phiDays;
+  }
+
+  /// "Tomatoes 3, Potatoes 14" (days).
+  String get phiByCropText => [for (final e in phiByCrop.entries) '${e.key} ${e.value}'].join(', ');
+
+  /// [phiByCropText] read back: "Tomatoes 3, Potatoes 14".
+  static Map<String, int> parsePhiByCrop(String s) => {
+        for (final part in s.split(RegExp(r'[,;\n]')))
+          if (RegExp(r'^\s*(.*?\S)\s*:?\s+(\d+)\s*(days?)?\s*$', caseSensitive: false).firstMatch(part) case final m?) m.group(1)!: int.parse(m.group(2)!),
+      };
 
   /// Re-entry interval, hours.
   final int? reiHours;
@@ -312,6 +345,11 @@ class AgroProduct {
         registrationNo: j['registration_no'] as String?,
         unit: j['unit'] as String? ?? 'L',
         phiDays: (j['phi_days'] as num?)?.toInt(),
+        phiByCrop: {
+          for (final e in ((j['phi_by_crop'] as Map?) ?? const {}).entries)
+            if (e.value is num) e.key as String: (e.value as num).toInt(),
+        },
+        phiColumn: j.containsKey('phi_by_crop'),
         reiHours: (j['rei_hours'] as num?)?.toInt(),
         nutrients: j['nutrients'] as String?,
         notes: j['notes'] as String?,
@@ -342,6 +380,8 @@ class AgroProduct {
         'registration_no': registrationNo,
         'unit': unit,
         'phi_days': phiDays,
+        // docs/sql/production_phi_by_crop.sql: until it's run, not sent.
+        if (phiColumn || phiByCrop.isNotEmpty) 'phi_by_crop': phiByCrop,
         'rei_hours': reiHours,
         'nutrients': nutrients,
         'notes': notes,
@@ -917,10 +957,10 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
 }
 
 /// The first day the crop may be harvested after [app]: its (last) date
-/// plus the longest pre-harvest interval of its products (null when none
-/// has one).
-String? earliestHarvest(AgroApplication app, Map<String, AgroProduct> products) {
-  final phis = [for (final l in app.products) products[l.productId]?.phiDays].whereType<int>();
+/// plus the longest pre-harvest interval of its products for [crop] (null
+/// when none has one).
+String? earliestHarvest(AgroApplication app, Map<String, AgroProduct> products, {String? crop}) {
+  final phis = [for (final l in app.products) products[l.productId]?.phiFor(crop)].whereType<int>();
   if (phis.isEmpty) return null;
   final d = parseDateStr(app.endDate ?? app.date);
   if (d == null) return null;
@@ -935,10 +975,10 @@ int? reEntryHours(AgroApplication app, Map<String, AgroProduct> products) {
 
 /// The sprays on [blockId] whose withholding period isn't over on [day]
 /// (harvesting then breaks it), latest "harvest from" first.
-List<(AgroApplication, String)> withholdingOn(String blockId, String day, List<AgroApplication> apps, Map<String, AgroProduct> products) {
+List<(AgroApplication, String)> withholdingOn(String blockId, String day, List<AgroApplication> apps, Map<String, AgroProduct> products, {String? Function(AgroApplication)? cropOf}) {
   final out = <(AgroApplication, String)>[];
   for (final a in apps.where((a) => a.blockId == blockId && a.date.compareTo(day) <= 0)) {
-    final from = earliestHarvest(a, products);
+    final from = earliestHarvest(a, products, crop: cropOf?.call(a));
     if (from != null && from.compareTo(day) > 0) out.add((a, from));
   }
   out.sort((x, y) => y.$2.compareTo(x.$2));

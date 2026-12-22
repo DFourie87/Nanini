@@ -136,3 +136,6 @@ List<(AgroProduct, PivotLoads?)>? pivotPlan(ProductionData data, AgroApplication
       if (data.productsById[l.productId] case final p?) (p, pivotLoads(l.quantity, p.bagKg)),
   ];
 }
+
+/// What [a] went on (its planting's crop), for the withholding period.
+String? cropOf(ProductionData data, AgroApplication a) => data.planting(a.plantingId)?.crop;
