@@ -1,7 +1,7 @@
 """Puts the chemical labels in "Chemical List" on the chemicals in the hub.
 
 Each label PDF goes to the "agro-labels" store and is linked to the
-chemicals it is for -- every pack size ("Bravo 720 SC - 20 L", "... - 5 L").
+chemical it is for (by its file name: the chemical's name in it) -- every pack size ("Bravo 720 SC - 20 L", "... - 5 L").
 Tapping the chemical in the shed then opens its label. Another maker's
 product of the same kind (Metribuzin-480SC, Paraquat-200SL, Allbuff-484SL)
 is left out. A chemical that already has a label keeps it,
@@ -40,6 +40,7 @@ LABELS = [
     ("agadi", r"agadi", None, True),
     ("alexin", r"alexin", None, False),
     ("allbuff", r"^allbuff$", None, True),
+    ("methamidofos", r"^methamidophos", None, True),
     ("alvuran", r"alvuran", None, True),
     ("amicor", r"amicor", None, True),
     ("amistar_top", r"amistar.*top", None, True),
@@ -115,6 +116,48 @@ def link(p, pdf, data, headers):
     p["label_path"] = path
 
 
+# Formulation codes and the like: not enough to tell a chemical by.
+_NOT_A_NAME = {"sc", "ec", "ew", "wg", "wdg", "wp", "sp", "sl", "se", "cs", "gr", "sg", "ws", "me", "od", "za",
+               "ghs", "label", "english", "eng", "final", "pdf", "ov", "commercial"}
+
+
+def _key(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def match_by_name(pdf_name, products):
+    """The chemicals a label not in LABELS is for, by name: the most of the
+    chemical's name (its words in a row, spaces and dashes aside) found in
+    the file name -- "Rappid K GHS Final.pdf" -> Rappid K, "Label_Harvest_
+    Difenoconazole_250.pdf" -> Harvest Difenoconazole 250 EC. A whole name
+    beats part of one; a part needs a real word in it (not "SC", "EC" ...).
+    Nothing that fits: []."""
+    fk = _key(Path(pdf_name).stem)
+    best, best_score = [], None
+    for p in products:
+        if p["kind"] != "chemical":
+            continue
+        words = [w for w in re.split(r"[^a-z0-9]+", p["name"].lower()) if w]
+        found = None
+        for n in range(len(words), 0, -1):
+            for i in range(len(words) - n + 1):
+                run = words[i:i + n]
+                k = "".join(run)
+                whole = n == len(words) and len(k) >= 5  # "Flo-Gyp": the whole name, short words
+                if len(k) >= 4 and k in fk and (whole or any(len(w) >= 4 and w.isalpha() and w not in _NOT_A_NAME for w in run)):
+                    found = (n == len(words), len(k))
+                    break
+            if found:
+                break
+        if found is None:
+            continue
+        if best_score is None or found > best_score:
+            best, best_score = [p], found
+        elif found == best_score:
+            best.append(p)
+    return best
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", default=str(DEFAULT_FOLDER))
@@ -138,10 +181,10 @@ def main(argv=None):
     no_rule, no_product, failed = [], [], []
     for pdf in pdfs:
         rule = rule_for(pdf.name)
-        if rule is None:
+        targets = products_for(rule, products) if rule else match_by_name(pdf.name, products)
+        if rule is None and not targets:
             no_rule.append(pdf.name)
             continue
-        targets = products_for(rule, products)
         if not targets:
             no_product.append(pdf.name)
             continue
@@ -175,7 +218,7 @@ def main(argv=None):
         for n in failed:
             print(f"  {n}")
     if no_rule:
-        print("Labels not known to this script yet (send the file name):")
+        print("No chemical found by its name for these labels (send the list):")
         for n in no_rule:
             print(f"  {n}")
     return 0
