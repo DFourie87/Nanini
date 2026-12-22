@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/session.dart';
+import '../../core/auth/app_modules.dart';
 import '../../core/formatters.dart';
 import '../../core/widgets/confirm_dialog.dart';
 import '../../core/widgets/dialog_error.dart';
@@ -27,7 +29,7 @@ class _HuntingInvoicesScreenState extends State<HuntingInvoicesScreen> {
       final limpopodraai = f.where((farm) => farm.name.toLowerCase().contains('limpopodraai'));
       setState(() {
         farms = f;
-        filterFarmId = limpopodraai.isNotEmpty ? limpopodraai.first.id : (f.isNotEmpty ? f.first.id : null);
+        filterFarmId = usersFarm(myDefaultFarm(context), f, (x) => x.name)?.id ?? (limpopodraai.isNotEmpty ? limpopodraai.first.id : (f.isNotEmpty ? f.first.id : null));
       });
     });
   }

@@ -7,6 +7,7 @@ import '../../theme/nanini_theme.dart';
 
 import 'package:provider/provider.dart';
 
+import '../../core/auth/app_modules.dart';
 import '../../core/auth/session.dart';
 import '../../core/auth/admin_gate.dart';
 import '../../core/formatters.dart';
@@ -42,6 +43,9 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
   late final data = HoursData(repo);
   int index = 0;
   String? farmId;
+
+  /// Opened on the user's own farm (once the farms are in); null: all farms.
+  bool _farmSet = false;
   DateTime payUpTo = DateTime.now();
 
   @override
@@ -87,6 +91,10 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
           : ListenableBuilder(
               listenable: data,
               builder: (context, _) {
+                if (!_farmSet && data.farms.isNotEmpty) {
+                  _farmSet = true;
+                  farmId ??= usersFarm(myDefaultFarm(context), data.farms, (f) => f.name)?.id;
+                }
                 // The Members tab (salaries) is for admins only.
                 final scope = farmId == kMembersScope && !isManager ? null : farmId;
                 // Members are paid once a month (automatically on the last

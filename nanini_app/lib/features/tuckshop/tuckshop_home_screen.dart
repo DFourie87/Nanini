@@ -43,7 +43,7 @@ class _TuckshopHomeScreenState extends State<TuckshopHomeScreen> {
       final filtered = all.where((f) => f.name.contains('Limpopodraai') || f.name.contains('Haaskraal')).toList();
       setState(() {
         farms = filtered;
-        selectedFarmId = filtered.isNotEmpty ? filtered.first.id : null;
+        selectedFarmId = usersFarm(myDefaultFarm(context), filtered, (f) => f.name)?.id ?? (filtered.isNotEmpty ? filtered.first.id : null);
       });
     });
   }

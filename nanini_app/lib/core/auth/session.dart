@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent;
 import '../supabase_client.dart';
@@ -119,5 +120,15 @@ class Session extends ChangeNotifier {
   void dispose() {
     _authSub?.cancel();
     super.dispose();
+  }
+}
+
+/// The logged-in user's own farm key (AppUser.defaultFarm) -- the farm the
+/// apps open on; null without one (or no session, as in tests).
+String? myDefaultFarm(BuildContext context) {
+  try {
+    return Provider.of<Session>(context, listen: false).currentUser?.defaultFarm;
+  } on ProviderNotFoundException {
+    return null;
   }
 }

@@ -40,6 +40,17 @@ String _farmLabel(String farmName) {
   return k.isEmpty ? farmName : '${k[0].toUpperCase()}${k.substring(1)}';
 }
 
+/// Of [farms], the one [defaultFarm] (the user's farm key, AppUser.defaultFarm)
+/// names, or null: none set, or that farm isn't among them.
+T? usersFarm<T>(String? defaultFarm, Iterable<T> farms, String Function(T) nameOf) {
+  final k = (defaultFarm ?? '').trim().toLowerCase();
+  if (k.isEmpty) return null;
+  for (final f in farms) {
+    if (farmKey(nameOf(f)) == k) return f;
+  }
+  return null;
+}
+
 /// The right [area] ("tuckshop", "payroll") for the farm called [farmName].
 String farmRight(String area, String? farmName) => '$area:${farmKey(farmName)}';
 

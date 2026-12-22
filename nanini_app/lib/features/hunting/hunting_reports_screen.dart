@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/session.dart';
+import '../../core/auth/app_modules.dart';
 import '../../core/formatters.dart';
 import '../../theme/nanini_theme.dart';
 import '../employees/employees_models.dart';
@@ -27,7 +29,7 @@ class _HuntingReportsScreenState extends State<HuntingReportsScreen> {
       if (!mounted) return;
       setState(() {
         farms = f;
-        selectedFarmId = f.isNotEmpty ? f.first.id : null;
+        selectedFarmId = usersFarm(myDefaultFarm(context), f, (x) => x.name)?.id ?? (f.isNotEmpty ? f.first.id : null);
       });
     });
   }

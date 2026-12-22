@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/session.dart';
+import '../../core/auth/app_modules.dart';
 
 import '../../core/formatters.dart';
 import '../../core/run_once.dart';
@@ -46,7 +48,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       listenable: data,
       builder: (context, _) {
         final farms = data.farms;
-        if (farmId == null || !farms.any((f) => f.id == farmId)) farmId = farms.firstOrNull?.id;
+        if (farmId == null || !farms.any((f) => f.id == farmId)) farmId = usersFarm(myDefaultFarm(context), farms, (f) => f.name)?.id ?? farms.firstOrNull?.id;
         final farm = farms.where((f) => f.id == farmId).firstOrNull;
         return Scaffold(
           appBar: NaniniAppBar(
