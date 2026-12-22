@@ -15,6 +15,7 @@ import 'package:nanini_app/features/production/farm_map.dart';
 import 'package:nanini_app/features/production/production_data.dart';
 import 'package:nanini_app/features/production/production_home_screen.dart';
 import 'package:nanini_app/features/production/production_models.dart';
+import 'package:nanini_app/features/production/instruction_pdf.dart';
 import 'package:nanini_app/features/production/production_pdf.dart';
 import 'package:nanini_app/features/production/production_repository.dart';
 import 'package:nanini_app/features/production/stock_tab.dart';

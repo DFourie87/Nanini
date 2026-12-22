@@ -15,6 +15,7 @@ import 'application_form.dart';
 import 'fields_tab.dart';
 import 'production_data.dart';
 import 'production_models.dart';
+import 'instruction_pdf.dart';
 import 'production_pdf.dart';
 import 'stock_tab.dart';
 
