@@ -115,7 +115,53 @@ begin
 end
 $$;
 
+-- A chemical's name with capital first letters: "ABASHIELD 18 EW 20L" ->
+-- "Abashield 18 EW 20L", "Acephate 750 SP - 1 Kg" -> "Acephate 750 SP - 1 kg".
+-- Formulation codes (SC, EW, WG ...), words with digits ("484SL") and names
+-- already in mixed case ("AbaShield") stay; the pack size at the end is
+-- written L, kg, g or ml.
+create or replace function agro_nice_name(p_name text)
+returns text language plpgsql immutable as $$
+declare
+  toks text[] := array(select m[1] from regexp_matches(coalesce(p_name, ''), '([^\s-]+|[\s-]+)', 'g') m);
+  words int[] := '{}';
+  out text := '';
+  t text;
+  i int;
+  last_w int;
+  prev_w int;
+  codes text[] := array['SC','EC','EW','WG','WDG','WP','SP','SL','SE','CS','GR','ME','OD','FS','DC','WS','SG','EO','ULV','UL','ZA','CE','SG','WSB','EG','TB','DP','AL','RTU','XL','SA'];
+  unit_fix text;
+begin
+  for i in 1 .. coalesce(array_length(toks, 1), 0) loop
+    if toks[i] !~ '^[\s-]+$' then words := words || i; end if;
+  end loop;
+  last_w := words[array_length(words, 1)];
+  prev_w := words[array_length(words, 1) - 1];
+  for i in 1 .. coalesce(array_length(toks, 1), 0) loop
+    t := toks[i];
+    if t ~ '^[\s-]+$' then
+      out := out || t;
+    elsif i = last_w and t ~* '^\d+([.,]\d+)?(ml|ltr|lt|l|kg|g)$' then
+      unit_fix := substring(t from '(?i)(ml|ltr|lt|l|kg|g)$');
+      out := out || substring(t from '^\d+(?:[.,]\d+)?')
+                 || case lower(unit_fix) when 'kg' then 'kg' when 'g' then 'g' when 'ml' then 'ml' else upper(unit_fix) end;
+    elsif i = last_w and prev_w is not null and toks[prev_w] ~ '^\d+([.,]\d+)?$' and t ~* '^(ml|ltr|lt|l|kg|g)$' then
+      out := out || case lower(t) when 'kg' then 'kg' when 'g' then 'g' when 'ml' then 'ml' else upper(t) end;
+    elsif t ~ '\d' or upper(t) = any(codes) then
+      out := out || upper(t);
+    elsif t <> upper(t) and t <> lower(t) then
+      out := out || t;
+    else
+      out := out || upper(left(t, 1)) || lower(substr(t, 2));
+    end if;
+  end loop;
+  return out;
+end
+$$;
+
 -- Adds the line's item when it isn't a product yet (same name, any case),
+-- a chemical's name with capital first letters (agro_nice_name),
 -- and its price from this invoice when it is the latest one.
 create or replace function agro_products_from_invoice_line()
 returns trigger language plpgsql security definer set search_path = public
@@ -134,7 +180,8 @@ begin
     return new;
   end if;
   insert into agro_products (kind, name, unit, supplier, in_shed)
-  select v_kind, v_name, agro_item_unit(v_kind, v_name), v_supplier, agro_supplier_in_shed(v_supplier)
+  select v_kind, case when v_kind = 'chemical' then agro_nice_name(v_name) else v_name end,
+         agro_item_unit(v_kind, v_name), v_supplier, agro_supplier_in_shed(v_supplier)
    where not exists (select 1 from agro_products p where p.kind = v_kind and agro_named(p, v_name));
   update agro_products p
      set price = x.price, price_date = x.doc_date, price_source = x.source
@@ -163,7 +210,8 @@ create trigger agro_products_from_invoice_line
 
 -- The items on the invoices already in.
 insert into agro_products (kind, name, unit, supplier, in_shed)
-select x.kind, x.name, agro_item_unit(x.kind, x.name), x.supplier, agro_supplier_in_shed(x.supplier)
+select x.kind, case when x.kind = 'chemical' then agro_nice_name(x.name) else x.name end,
+       agro_item_unit(x.kind, x.name), x.supplier, agro_supplier_in_shed(x.supplier)
   from (
     select distinct on (agro_kind_for_supplier(s.name), lower(agro_item_name(l.description)))
            agro_kind_for_supplier(s.name) as kind, agro_item_name(l.description) as name, s.name as supplier
