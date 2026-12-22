@@ -755,13 +755,17 @@ class StockLine {
 /// the applications (-), thrown away (-), and each stock count -- the book
 /// stock from then on is what was counted (its difference shown). A count
 /// is taken as made at the end of its day.
-List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves, List<AgroApplication> apps, {Map<String, String>? blockNames}) {
+///
+/// [ids]: the product ids that count as this one (a chemical's pack sizes,
+/// [packIds]); just [productId] without.
+List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves, List<AgroApplication> apps, {Map<String, String>? blockNames, Set<String>? ids}) {
+  final these = ids ?? {productId};
   final events = <(String, int, DateTime, StockMove?, AgroApplication?, double)>[];
-  for (final m in moves.where((m) => m.farmId == farmId && m.productId == productId)) {
+  for (final m in moves.where((m) => m.farmId == farmId && these.contains(m.productId))) {
     events.add((m.date, m.kind == 'count' ? 2 : 0, m.createdAt, m, null, 0));
   }
   for (final a in apps.where((a) => a.farmId == farmId)) {
-    for (final l in a.products.where((l) => l.productId == productId)) {
+    for (final l in a.products.where((l) => these.contains(l.productId))) {
       events.add((a.date, 1, DateTime(2000), null, a, l.quantity));
     }
   }
@@ -796,10 +800,64 @@ List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves
   return out;
 }
 
-/// A product in a farm's shed: the book stock now and the last count.
+/// A product's name without its pack size, to compare (as agro_base_name in
+/// docs/sql/production_invoice_items.sql): "ALLBUFF-484SL-20L-ZA" ->
+/// "allbuff 484sl za".
+String productBaseName(String name) => name
+    .replaceAll(RegExp(r'\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false), ' ')
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .trim();
+
+/// A chemical's name in the shed, without its pack size: "GATSKOP 20L" ->
+/// "GATSKOP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA".
+String shedName(String name) {
+  final s = name
+      .replaceAll(RegExp(r'\s*\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false), '')
+      .replaceAllMapped(RegExp(r'([-/_])\s*[-/_]+'), (m) => m.group(1)!)
+      .replaceAll(RegExp(r'^[\s\-/_]+|[\s\-/_]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ');
+  return s.isEmpty ? name : s;
+}
+
+/// The ids of [p] and its other pack sizes (a chemical with the same name
+/// and unit but another size: "GATSKOP 1L", "GATSKOP 20L") -- one product in
+/// the chemical shed. A fertilizer: just its own.
+Set<String> packIds(AgroProduct p, Iterable<AgroProduct> products) {
+  final base = productBaseName(p.name);
+  if (!p.isChemical || base.isEmpty) return {p.id};
+  return {
+    p.id,
+    for (final x in products)
+      if (x.isChemical && x.unit.toLowerCase() == p.unit.toLowerCase() && productBaseName(x.name) == base) x.id,
+  };
+}
+
+/// The one of [p]'s pack sizes that stands for them all in the shed: the
+/// one with the label, else one still used, else the first by name.
+AgroProduct shedProduct(AgroProduct p, Iterable<AgroProduct> products) {
+  final ids = packIds(p, products);
+  if (ids.length == 1) return p;
+  final members = [for (final x in products) if (ids.contains(x.id)) x]
+    ..sort((a, b) {
+      int rank(AgroProduct x) => x.hasLabel ? 0 : (x.active ? 1 : 2);
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final n = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return n != 0 ? n : a.id.compareTo(b.id);
+    });
+  return members.isEmpty ? p : members.first;
+}
+
+/// A product in a farm's shed: the book stock now and the last count. A
+/// chemical's pack sizes are one product here ([ids], [name] without the size).
 class ShedStock {
-  ShedStock({required this.product, required this.book, this.lastCount, this.received = 0, this.used = 0});
+  ShedStock({required this.product, required this.book, this.lastCount, this.received = 0, this.used = 0, Set<String>? ids, String? name})
+      : ids = ids ?? {product.id},
+        name = name ?? product.name;
   final AgroProduct product;
+  final Set<String> ids;
+  final String name;
   final double book;
   final StockLine? lastCount;
 
@@ -811,9 +869,14 @@ class ShedStock {
 /// Every product of [kind] in [farmId]'s shed that has had stock or use.
 List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products, List<StockMove> moves, List<AgroApplication> apps) {
   final out = <ShedStock>[];
-  for (final p in products.where((p) => p.kind == kind && p.inShed)) {
-    final card = stockCard(farmId, p.id, moves, apps);
-    if (card.isEmpty && !p.active) continue;
+  final done = <String>{};
+  for (final x in products.where((p) => p.kind == kind && p.inShed)) {
+    if (done.contains(x.id)) continue;
+    final ids = packIds(x, products);
+    done.addAll(ids);
+    final p = shedProduct(x, products);
+    final card = stockCard(farmId, p.id, moves, apps, ids: ids);
+    if (card.isEmpty && !products.any((m) => ids.contains(m.id) && m.active)) continue;
     final countAt = card.lastIndexWhere((l) => l.counted != null);
     final since = countAt < 0 ? card : card.sublist(countAt + 1);
     out.add(ShedStock(
@@ -822,9 +885,11 @@ List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products
       lastCount: countAt < 0 ? null : card[countAt],
       received: _r(since.where((l) => l.change > 0).fold(0.0, (s, l) => s + l.change)),
       used: _r(-since.where((l) => l.change < 0).fold(0.0, (s, l) => s + l.change)),
+      ids: ids,
+      name: p.isChemical ? shedName(p.name) : p.name,
     ));
   }
-  out.sort((a, b) => a.product.name.toLowerCase().compareTo(b.product.name.toLowerCase()));
+  out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return out;
 }
 

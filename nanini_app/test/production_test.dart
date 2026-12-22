@@ -428,6 +428,43 @@ void main() {
     expect(labelled.toRow().containsKey('label_path'), isFalse);
   });
 
+  testWidgets('Chemical shed: the pack sizes are one product, under one name', (tester) async {
+    expect(shedName('GATSKOP 20L'), 'GATSKOP');
+    expect(shedName('ALLBUFF-484SL-20L-ZA'), 'ALLBUFF-484SL-ZA');
+    expect(shedName('KICKBACK 700 WP 5KG'), 'KICKBACK 700 WP');
+    expect(shedName('Testacide 500 SC'), 'Testacide 500 SC');
+    final small = AgroProduct(id: 'g1', kind: 'chemical', name: 'GATSKOP 1L', unit: 'L');
+    final big = AgroProduct(id: 'g20', kind: 'chemical', name: 'GATSKOP 20L', unit: 'L', labelPath: 'g20/l.pdf');
+    final products = [..._products, small, big];
+    expect(packIds(small, products), {'g1', 'g20'});
+    expect(packIds(_products.first, products), {'c1'});
+    expect(shedProduct(small, products).id, 'g20'); // the one with the label
+    final moves = [
+      StockMove(id: 'm1', farmId: 'f1', productId: 'g1', date: '2026-12-01', kind: 'received', quantity: 4),
+      StockMove(id: 'm2', farmId: 'f1', productId: 'g20', date: '2026-12-02', kind: 'received', quantity: 40),
+    ];
+    final spray = AgroApplication(id: 's', kind: 'spray', farmId: 'f1', blockId: 'b1', date: '2026-12-03',
+        products: [AppProduct(applicationId: 's', productId: 'g1', quantity: 2)]);
+    final shed = shedStock('f1', 'chemical', products, moves, [spray]);
+    final g = shed.singleWhere((r) => r.ids.contains('g1'));
+    expect(g.name, 'GATSKOP');
+    expect(g.book, 42);
+    expect(shed.where((r) => r.name == 'GATSKOP').length, 1);
+    final data = ProductionData(listen: false)
+      ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: products, moves: moves, applications: [spray]);
+    await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
+    expect(find.text('GATSKOP'), findsOneWidget);
+    expect(find.text('GATSKOP 1L'), findsNothing);
+    expect(find.text('42 L'), findsOneWidget);
+    // Received: one GATSKOP to pick.
+    await tester.tap(find.byKey(const Key('stock_receive')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('move_product')));
+    await tester.pumpAndSettle();
+    expect(find.text('GATSKOP'), findsWidgets);
+    expect(find.text('GATSKOP 20L'), findsNothing);
+  });
+
   testWidgets('Spray form: the safety wear is needed; the label check warns for a crop not on it', (tester) async {
     final data = _data();
     tester.view.physicalSize = const Size(1400, 2400);

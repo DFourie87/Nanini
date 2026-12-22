@@ -368,12 +368,14 @@ Future<pw.Document> buildStockSheet({
   final logo = await _logo();
   final chem = kind == 'chemical';
   final names = data.blockNames;
-  final products = data.products.where((p) => p.kind == kind).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  // A chemical's pack sizes are one product (one sheet, the name without the size).
+  final products = [for (final p in data.products.where((p) => p.kind == kind)) if (shedProduct(p, data.products).id == p.id) p]
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   const widths = {0: pw.FlexColumnWidth(1), 1: pw.FlexColumnWidth(2), 2: pw.FlexColumnWidth(1.6), 3: pw.FlexColumnWidth(1.4), 4: pw.FlexColumnWidth(1.1), 5: pw.FlexColumnWidth(1.6)};
   final header = pw.TableRow(repeat: true, children: [for (final h in ['Date', 'Incoming', 'Outgoing', 'Balance', 'Order date', 'Signature']) _head(h)]);
   final sheets = <(AgroProduct, double, List<StockLine>)>[];
   for (final p in products) {
-    final card = stockCard(farmId, p.id, data.moves, data.applications, blockNames: names);
+    final card = stockCard(farmId, p.id, data.moves, data.applications, blockNames: names, ids: packIds(p, data.products));
     final before = card.where((l) => l.date.compareTo(from) < 0).toList();
     final inside = card.where((l) => l.date.compareTo(from) >= 0 && l.date.compareTo(to) <= 0).toList();
     if (inside.isEmpty && (before.isEmpty || before.last.balance.abs() < 0.0005)) continue;
@@ -387,7 +389,7 @@ Future<pw.Document> buildStockSheet({
       margin: const pw.EdgeInsets.all(22),
       header: (ctx) => pw.Column(children: [
         _docBox(logo, docNo: chem ? '' : ProductionDocs.fertilizerStock, name: docName, globalGap: isGlobalGapFarm(farmName)),
-        _subject([('PRODUCT', p == null ? '' : '${p.name} ($unit)'), ('STORE', '$farmName ${chem ? 'chemical' : 'fertilizer'} shed')], right: _period(from, to)),
+        _subject([('PRODUCT', p == null ? '' : '${chem ? shedName(p.name) : p.name} ($unit)'), ('STORE', '$farmName ${chem ? 'chemical' : 'fertilizer'} shed')], right: _period(from, to)),
       ]),
       footer: (ctx) => _pageFoot(ctx, farmName, null),
       build: (ctx) => [

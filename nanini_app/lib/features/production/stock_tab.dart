@@ -153,7 +153,7 @@ class _StockCardTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(row.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
             if ((p.activeIngredient ?? p.nutrients ?? '').isNotEmpty)
               Text(p.activeIngredient ?? p.nutrients!, style: const TextStyle(color: NaniniColors.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 8),
@@ -214,9 +214,10 @@ class StockCardPage extends StatelessWidget {
       builder: (context, _) {
         final p = data.productsById[productId];
         if (p == null) return const Scaffold(body: Center(child: Text('Not found')));
-        final card = stockCard(farmId, productId, data.moves, data.applications, blockNames: data.blockNames).reversed.toList();
+        // A chemical's pack sizes are one product in the shed.
+        final card = stockCard(farmId, productId, data.moves, data.applications, blockNames: data.blockNames, ids: packIds(p, data.products)).reversed.toList();
         return Scaffold(
-          appBar: NaniniAppBar(title: p.name),
+          appBar: NaniniAppBar(title: p.isChemical ? shedName(p.name) : p.name),
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -294,7 +295,10 @@ class _MoveForm extends StatefulWidget {
 }
 
 class _MoveFormState extends State<_MoveForm> {
-  late String? productId = widget.productId;
+  // A chemical's pack sizes are one product in the shed: the one standing for them.
+  late String? productId = widget.data.productsById[widget.productId] == null
+      ? widget.productId
+      : shedProduct(widget.data.productsById[widget.productId]!, widget.data.products).id;
   late String date = widget.existing?.date ?? todayStr();
   late final qty = TextEditingController(text: widget.existing == null ? '' : _n(widget.existing!.quantity));
   late final supplier = TextEditingController(text: widget.existing?.supplier ?? '');
@@ -309,12 +313,18 @@ class _MoveFormState extends State<_MoveForm> {
 
   @override
   Widget build(BuildContext context) {
-    final products = widget.data.products.where((p) => p.kind == widget.productKind && p.inShed && (p.active || p.id == productId)).toList();
+    final all = widget.data.products;
+    final products = <AgroProduct>[];
+    final seen = <String>{};
+    for (final x in all.where((x) => x.kind == widget.productKind && x.inShed && (x.active || x.id == productId))) {
+      final r = shedProduct(x, all);
+      if (seen.add(r.id)) products.add(r);
+    }
     final p = widget.data.productsById[productId];
     final title = switch (widget.kind) { 'received' => 'Stock received', 'count' => 'Stock count', _ => 'Thrown away / returned' };
     final book = p == null
         ? null
-        : stockCard(widget.farmId, p.id, widget.data.moves.where((m) => m.id != widget.existing?.id).toList(), widget.data.applications)
+        : stockCard(widget.farmId, p.id, widget.data.moves.where((m) => m.id != widget.existing?.id).toList(), widget.data.applications, ids: packIds(p, all))
             .where((l) => l.date.compareTo(date) <= 0)
             .lastOrNull
             ?.balance;
@@ -330,7 +340,7 @@ class _MoveFormState extends State<_MoveForm> {
               key: const Key('move_product'),
               initialValue: productId,
               decoration: const InputDecoration(labelText: 'Product'),
-              items: [for (final x in products) DropdownMenuItem(value: x.id, child: Text(x.name))],
+              items: [for (final x in products) DropdownMenuItem(value: x.id, child: Text(x.isChemical ? shedName(x.name) : x.name))],
               onChanged: (v) => setState(() => productId = v),
             ),
             const SizedBox(height: 12),
@@ -450,7 +460,7 @@ class _MoveFormState extends State<_MoveForm> {
 Future<void> openChemicalLabel(BuildContext context, ProductionData data, String farmId, AgroProduct p) async {
   if (!p.hasLabel) {
     final upload = await confirmDialog(context,
-        title: 'No label for ${p.name} yet', message: 'Upload its label (a PDF, or a photo of it) to open it from the shed.', confirmLabel: 'Upload label');
+        title: 'No label for ${shedName(p.name)} yet', message: 'Upload its label (a PDF, or a photo of it) to open it from the shed.', confirmLabel: 'Upload label');
     if (upload && context.mounted) await uploadChemicalLabel(context, data, p);
     return;
   }
@@ -458,7 +468,7 @@ Future<void> openChemicalLabel(BuildContext context, ProductionData data, String
     fullscreenDialog: true,
     builder: (ctx) => PdfViewPage(
       key: const Key('label_view'),
-      title: 'Label -- ${p.name}',
+      title: 'Label -- ${shedName(p.name)}',
       pdf: () => data.repo.downloadLabel(p.labelPath!),
       fileName: p.labelName ?? 'label.pdf',
       bottom: Padding(

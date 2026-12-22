@@ -84,7 +84,10 @@ class _ApplicationFormState extends State<ApplicationForm> {
   List<AgroProduct> get _products => data.products.where((p) => p.kind == (spray ? 'chemical' : 'fertilizer') && (p.active || lines.any((l) => l.productId == p.id))).toList();
 
   double? _bookStock(String productId) {
-    final card = stockCard(widget.farmId, productId, data.moves, data.applications.where((a) => a.id != widget.existing?.id).toList());
+    final p = data.productsById[productId];
+    // A chemical's pack sizes are one product in the shed.
+    final card = stockCard(widget.farmId, productId, data.moves, data.applications.where((a) => a.id != widget.existing?.id).toList(),
+        ids: p == null ? null : packIds(p, data.products));
     return card.isEmpty ? null : card.last.balance;
   }
 
