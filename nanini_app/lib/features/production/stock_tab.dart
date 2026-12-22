@@ -547,6 +547,7 @@ class ProductsPage extends StatelessWidget {
                   ListTile(
                     title: Text(p.name, style: TextStyle(color: p.active ? null : NaniniColors.muted)),
                     subtitle: Text([
+                      if ((p.manufacturer ?? '').isNotEmpty) p.manufacturer!,
                       if ((p.activeIngredient ?? '').isNotEmpty) p.activeIngredient!,
                       if ((p.nutrients ?? '').isNotEmpty) p.nutrients!,
                       if (p.allElements.isNotEmpty) [for (final e in p.allElements.entries) '${e.key} ${fmtPct(e.value)}'].join(' '),
@@ -587,6 +588,7 @@ class _ProductForm extends StatefulWidget {
 class _ProductFormState extends State<_ProductForm> {
   late final name = TextEditingController(text: widget.existing?.name ?? '');
   late final ingredient = TextEditingController(text: widget.existing?.activeIngredient ?? '');
+  late final maker = TextEditingController(text: widget.existing?.manufacturer ?? '');
   late final reg = TextEditingController(text: widget.existing?.registrationNo ?? '');
   late final phi = TextEditingController(text: widget.existing?.phiDays?.toString() ?? '');
   late final phiCrops = TextEditingController(text: widget.existing?.phiByCropText ?? '');
@@ -617,6 +619,8 @@ class _ProductFormState extends State<_ProductForm> {
               TextField(key: const Key('product_name'), controller: name, decoration: const InputDecoration(labelText: 'Trade name')),
               const SizedBox(height: 12),
               if (chem) ...[
+                TextField(key: const Key('product_manufacturer'), controller: maker, decoration: const InputDecoration(labelText: 'Manufacturer (e.g. Syngenta, Villa, Adama)')),
+                const SizedBox(height: 12),
                 TextField(controller: ingredient, decoration: const InputDecoration(labelText: 'Active ingredient(s) / beneficial organism')),
                 const SizedBox(height: 12),
                 TextField(controller: crops, decoration: const InputDecoration(labelText: 'Registered for the crops (on the label)')),
@@ -764,6 +768,8 @@ class _ProductFormState extends State<_ProductForm> {
                         kind: widget.kind,
                         name: name.text.trim(),
                         activeIngredient: chem ? t(ingredient) : null,
+                        manufacturer: chem ? t(maker) : widget.existing?.manufacturer,
+                        manufacturerColumn: widget.existing?.manufacturerColumn ?? false,
                         registrationNo: t(reg),
                         unit: unit,
                         phiDays: chem ? int.tryParse(phi.text.trim()) : null,

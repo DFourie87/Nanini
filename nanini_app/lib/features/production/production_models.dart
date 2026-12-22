@@ -193,6 +193,8 @@ class AgroProduct {
     required this.name,
     this.activeIngredient,
     this.registrationNo,
+    this.manufacturer,
+    this.manufacturerColumn = false,
     this.unit = 'L',
     this.phiDays,
     this.phiByCrop = const {},
@@ -228,6 +230,14 @@ class AgroProduct {
 
   /// 'L' or 'kg'.
   final String unit;
+
+  /// Chemical: who makes it / holds the registration (e.g. Syngenta, Villa,
+  /// Adama).
+  final String? manufacturer;
+
+  /// The database has the manufacturer column (docs/sql/
+  /// production_manufacturer.sql run): it is saved even when emptied.
+  final bool manufacturerColumn;
 
   /// Pre-harvest interval (withholding period), days -- for a crop not in
   /// [phiByCrop].
@@ -343,6 +353,8 @@ class AgroProduct {
         name: j['name'] as String? ?? '',
         activeIngredient: j['active_ingredient'] as String?,
         registrationNo: j['registration_no'] as String?,
+        manufacturer: j['manufacturer'] as String?,
+        manufacturerColumn: j.containsKey('manufacturer'),
         unit: j['unit'] as String? ?? 'L',
         phiDays: (j['phi_days'] as num?)?.toInt(),
         phiByCrop: {
@@ -378,6 +390,7 @@ class AgroProduct {
         'name': name,
         'active_ingredient': activeIngredient,
         'registration_no': registrationNo,
+        if (manufacturerColumn || (manufacturer ?? '').isNotEmpty) 'manufacturer': manufacturer,
         'unit': unit,
         'phi_days': phiDays,
         // docs/sql/production_phi_by_crop.sql: until it's run, not sent.

@@ -437,7 +437,7 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data, requir
   final doc = pw.Document();
   final logo = await _logo();
   final list = data.products.where((p) => p.isChemical && p.active).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  const widths = {0: pw.FlexColumnWidth(1.6), 1: pw.FlexColumnWidth(2), 2: pw.FlexColumnWidth(1.1), 3: pw.FlexColumnWidth(2.4), 4: pw.FlexColumnWidth(0.9), 5: pw.FlexColumnWidth(0.9)};
+  const widths = {0: pw.FlexColumnWidth(1.6), 1: pw.FlexColumnWidth(1.3), 2: pw.FlexColumnWidth(2), 3: pw.FlexColumnWidth(1.1), 4: pw.FlexColumnWidth(2.4), 5: pw.FlexColumnWidth(0.9), 6: pw.FlexColumnWidth(0.9)};
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4.landscape,
     margin: const pw.EdgeInsets.all(22),
@@ -448,10 +448,11 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data, requir
         _empty('No chemicals on the list yet.')
       else
         pw.Table(border: pw.TableBorder.all(color: _ink, width: 0.6), columnWidths: widths, children: [
-          pw.TableRow(repeat: true, children: [for (final h in ['Product trade name', 'Active ingredient / Beneficial organism', 'Registration no.', 'Registered for the crops', 'Pre-harvest days', 'Re-entry (hours)']) _head(h)]),
+          pw.TableRow(repeat: true, children: [for (final h in ['Product trade name', 'Manufacturer', 'Active ingredient / Beneficial organism', 'Registration no.', 'Registered for the crops', 'Pre-harvest days', 'Re-entry (hours)']) _head(h)]),
           for (final p in list)
             pw.TableRow(children: [
               _cell(p.name, bold: true),
+              _cell(p.manufacturer ?? ''),
               _cell(p.activeIngredient ?? ''),
               _cell(p.registrationNo ?? ''),
               _cell(p.crops ?? ''),

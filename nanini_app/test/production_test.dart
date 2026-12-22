@@ -624,6 +624,23 @@ void main() {
   instructionTests();
   pivotTests();
   phiTests();
+  manufacturerTests();
+}
+
+void manufacturerTests() {
+  test('A chemical\'s manufacturer: read, and saved once the database has it', () {
+    final p = AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'Testacide 500 SC', 'manufacturer': 'Test Crop Co'});
+    expect(p.manufacturer, 'Test Crop Co');
+    expect(p.toRow()['manufacturer'], 'Test Crop Co');
+    expect(AgroProduct(id: 'y', kind: 'chemical', name: 'Y').toRow().containsKey('manufacturer'), isFalse);
+    expect(AgroProduct.fromJson({'id': 'y', 'kind': 'chemical', 'name': 'Y', 'manufacturer': null}).toRow().containsKey('manufacturer'), isTrue);
+  });
+
+  test('The approved chemicals list has the manufacturer column', () async {
+    final data = _data()..set(products: [AgroProduct(id: 'c1', kind: 'chemical', name: 'Testacide 500 SC', manufacturer: 'Test Crop Co', unit: 'L')]);
+    final pdf = await (await buildApprovedChemicals(data: data, farmName: 'Testfarm')).save();
+    expect(_pages(pdf), 1);
+  });
 }
 
 void phiTests() {
