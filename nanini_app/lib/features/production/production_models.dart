@@ -686,6 +686,158 @@ class AgroApplication {
       };
 }
 
+/// An instruction to spray or put fertilizer on (docs/sql/
+/// production_instructions.sql): written and printed in the hub, done and
+/// marked completed on a phone with the amounts used, approved in the hub
+/// (then it is the [AgroApplication] and the stock comes off).
+class AgroInstruction {
+  AgroInstruction({
+    required this.id,
+    required this.kind,
+    required this.farmId,
+    required this.blockId,
+    required this.plannedOn,
+    this.plantingId,
+    this.areaHa,
+    this.target,
+    this.recommendedBy,
+    this.operatorId,
+    this.operatorName,
+    this.equipment,
+    this.waterL,
+    this.method,
+    this.notes,
+    this.products = const [],
+    this.status = 'open',
+    this.applicationId,
+    this.completedOn,
+    this.createdAt,
+  });
+  final String id;
+
+  /// 'spray' or 'fertilizer'.
+  final String kind;
+  final String farmId;
+  final String blockId;
+  final String? plantingId;
+
+  /// The day it must be done.
+  final String plannedOn;
+  final double? areaHa;
+  final String? target;
+  final String? recommendedBy;
+  final String? operatorId;
+  final String? operatorName;
+  final String? equipment;
+  final double? waterL;
+  final String? method;
+  final String? notes;
+
+  /// What to put on, for the whole block (quantity in the product's unit).
+  final List<AppProduct> products;
+
+  /// 'open' (to do), 'submitted' (done on a phone, waiting for approval)
+  /// or 'completed'.
+  final String status;
+  final String? applicationId;
+  final String? completedOn;
+  final String? createdAt;
+
+  static String statusLabel(String s) => switch (s) {
+        'submitted' => 'Done -- waiting for approval',
+        'completed' => 'Completed',
+        _ => 'Open',
+      };
+
+  /// As an application, for the form and the figures (rate, cost, stock).
+  AgroApplication toDraft() => AgroApplication(
+        id: '',
+        kind: kind,
+        farmId: farmId,
+        blockId: blockId,
+        plantingId: plantingId,
+        date: plannedOn,
+        areaHa: areaHa,
+        target: target,
+        recommendedBy: recommendedBy,
+        operatorId: operatorId,
+        operatorName: operatorName,
+        equipment: equipment,
+        waterL: waterL,
+        method: method,
+        notes: notes,
+        products: products,
+      );
+
+  /// From the form's [a] (an instruction's own [id] and [status] kept).
+  factory AgroInstruction.fromDraft(AgroApplication a, {String id = '', String status = 'open'}) => AgroInstruction(
+        id: id,
+        kind: a.kind,
+        farmId: a.farmId,
+        blockId: a.blockId,
+        plantingId: a.plantingId,
+        plannedOn: a.date,
+        areaHa: a.areaHa,
+        target: a.target,
+        recommendedBy: a.recommendedBy,
+        operatorId: a.operatorId,
+        operatorName: a.operatorName,
+        equipment: a.equipment,
+        waterL: a.waterL,
+        method: a.method,
+        notes: a.notes,
+        products: a.products,
+        status: status,
+      );
+
+  factory AgroInstruction.fromJson(Map<String, dynamic> j) => AgroInstruction(
+        id: j['id'] as String,
+        kind: j['kind'] as String,
+        farmId: j['farm_id'] as String,
+        blockId: j['block_id'] as String,
+        plantingId: j['planting_id'] as String?,
+        plannedOn: j['planned_on'] as String,
+        areaHa: (j['area_ha'] as num?)?.toDouble(),
+        target: j['target'] as String?,
+        recommendedBy: j['recommended_by'] as String?,
+        operatorId: j['operator_id'] as String?,
+        operatorName: j['operator_name'] as String?,
+        equipment: j['equipment'] as String?,
+        waterL: (j['water_l'] as num?)?.toDouble(),
+        method: j['method'] as String?,
+        notes: j['notes'] as String?,
+        products: [
+          for (final l in (j['products'] as List?) ?? const [])
+            if (l is Map && l['product_id'] is String && l['quantity'] is num)
+              AppProduct(productId: l['product_id'] as String, quantity: (l['quantity'] as num).toDouble(), rate: (l['rate'] as num?)?.toDouble(), rateUnit: l['rate_unit'] as String?),
+        ],
+        status: j['status'] as String? ?? 'open',
+        applicationId: j['application_id'] as String?,
+        completedOn: j['completed_on'] as String?,
+        createdAt: j['created_at'] as String?,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'kind': kind,
+        'farm_id': farmId,
+        'block_id': blockId,
+        'planting_id': plantingId,
+        'planned_on': plannedOn,
+        'area_ha': areaHa,
+        'target': target,
+        'recommended_by': recommendedBy,
+        'operator_id': operatorId,
+        'operator_name': operatorName,
+        'equipment': equipment,
+        'water_l': waterL,
+        'method': method,
+        'notes': notes,
+        'products': [
+          for (final l in products) {'product_id': l.productId, 'quantity': l.quantity, 'rate': l.rate, 'rate_unit': l.rateUnit},
+        ],
+      };
+}
+
 /// The applications with their products ([lines] by application id).
 List<AgroApplication> withLines(List<AgroApplication> apps, List<AppProduct> lines) {
   final by = <String, List<AppProduct>>{};

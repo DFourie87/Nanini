@@ -4,6 +4,8 @@ import '../../core/auth/app_modules.dart';
 
 import '../../core/formatters.dart';
 import '../../core/run_once.dart';
+import '../../core/widgets/confirm_dialog.dart';
+import '../../core/widgets/dialog_error.dart';
 import '../../core/widgets/nanini_app_bar.dart';
 import '../../theme/nanini_theme.dart';
 import '../capture/capture_models.dart';
@@ -146,6 +148,12 @@ class _RegisterTabState extends State<RegisterTab> {
             icon: const Icon(Icons.add),
             label: Text(spray ? 'New spray' : 'New fertilizer application'),
           ),
+          OutlinedButton.icon(
+            key: Key('new_instruction_${widget.kind}'),
+            onPressed: () => showInstructionForm(context, data, kind: widget.kind, farmId: widget.farmId),
+            icon: const Icon(Icons.assignment_outlined),
+            label: const Text('New instruction'),
+          ),
           if (!spray)
             OutlinedButton.icon(
               key: const Key('nutrient_report'),
@@ -173,6 +181,7 @@ class _RegisterTabState extends State<RegisterTab> {
             label: Text(spray ? 'Print spraying record' : 'Print fertilizer record'),
           ),
         ]),
+        InstructionsCard(data: data, farmId: widget.farmId, farmName: widget.farmName, kind: widget.kind),
         if (apps.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -207,6 +216,69 @@ class _RegisterTabState extends State<RegisterTab> {
           ),
         if (!spray && apps.isNotEmpty) _NpkTotals(data: data, apps: apps),
       ],
+    );
+  }
+}
+
+/// The instructions not completed yet (open, or done on a phone and
+/// waiting for approval): print, change or remove one.
+class InstructionsCard extends StatelessWidget {
+  const InstructionsCard({super.key, required this.data, required this.farmId, required this.farmName, required this.kind});
+  final ProductionData data;
+  final String farmId;
+  final String farmName;
+  final String kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = data.instructions.where((i) => i.kind == kind && i.farmId == farmId && i.status != 'completed').toList()
+      ..sort((a, b) => a.plannedOn.compareTo(b.plannedOn));
+    if (list.isEmpty) return const SizedBox.shrink();
+    final products = data.productsById;
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Instructions to do (${list.length})', style: Theme.of(context).textTheme.titleSmall),
+          for (final i in list)
+            ListTile(
+              key: Key('instruction_${i.id}'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(i.status == 'submitted' ? Icons.hourglass_top : Icons.assignment_outlined, color: i.status == 'submitted' ? NaniniColors.amber : NaniniColors.rust),
+              title: Text('${data.block(i.blockId)?.name ?? '?'} -- to be done ${fmtDateDisplay(i.plannedOn)}'),
+              subtitle: Text([
+                for (final l in i.products) '${products[l.productId]?.name ?? '?'} ${fmtQty(l.quantity, products[l.productId]?.unit ?? '')}',
+                if ((i.operatorName ?? '').isNotEmpty) 'by ${i.operatorName}',
+                AgroInstruction.statusLabel(i.status),
+              ].join(' · ')),
+              onTap: i.status == 'open'
+                  ? () => showInstructionForm(context, data, kind: kind, farmId: farmId, existing: i)
+                  : () => showProblem(context, 'This one was done on a phone: approve it under Captured -- to approve, then it is on the record and off the stock.', title: 'Waiting for approval'),
+              trailing: Wrap(children: [
+                IconButton(
+                  key: Key('print_instruction_${i.id}'),
+                  tooltip: 'Print',
+                  icon: const Icon(Icons.print_outlined),
+                  onPressed: () => runOnce('production.instruction_pdf', () => showPdfPreview(
+                        context,
+                        () => buildInstructionPdf(data: data, instruction: i, farmName: farmName),
+                        title: '${kind == 'spray' ? 'Spray' : 'Fertilizer'} instruction -- ${data.block(i.blockId)?.name ?? ''}',
+                      )),
+                ),
+                if (i.status == 'open')
+                  IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      if (!await confirmDialog(context, message: 'Remove this instruction?', confirmLabel: 'Remove', danger: true)) return;
+                      if (context.mounted) await trySave(context, () => data.repo.deleteInstruction(i.id));
+                    },
+                  ),
+              ]),
+            ),
+        ]),
+      ),
     );
   }
 }

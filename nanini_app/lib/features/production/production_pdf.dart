@@ -462,3 +462,89 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data, requir
   ));
   return doc;
 }
+
+/// The instruction to take to the field: where, when, what and how much,
+/// the reason and how; room to write what was used, then marked completed
+/// on the phone.
+Future<pw.Document> buildInstructionPdf({required ProductionData data, required AgroInstruction instruction, required String farmName}) async {
+  final doc = pw.Document();
+  final logo = await _logo();
+  final i = instruction;
+  final a = i.toDraft();
+  final spray = i.kind == 'spray';
+  final products = data.productsById;
+  final block = data.block(i.blockId);
+  final planting = data.planting(i.plantingId);
+  final harvest = spray ? earliestHarvest(a, products) : null;
+  final rei = spray ? reEntryHours(a, products) : null;
+  pw.Widget row(String k, String v) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
+        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.SizedBox(width: 120, child: _t(k, size: 9.5, bold: true)),
+          pw.Expanded(child: _t(v, size: 9.5)),
+        ]),
+      );
+  final widths = spray
+      ? const {0: pw.FlexColumnWidth(2), 1: pw.FlexColumnWidth(2), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(1.4), 4: pw.FlexColumnWidth(1.3)}
+      : const {0: pw.FlexColumnWidth(2.2), 1: pw.FlexColumnWidth(1.8), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(1.4), 4: pw.FlexColumnWidth(1.3)};
+  final setup = !spray && i.method == 'Broadcast' && i.equipment == kViconRoM && (i.areaHa ?? 0) > 0;
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    margin: const pw.EdgeInsets.all(28),
+    header: (ctx) => pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 10),
+        child: _docBox(logo, docNo: '', name: spray ? 'SPRAY INSTRUCTION' : 'FERTILIZER APPLICATION INSTRUCTION', globalGap: isGlobalGapFarm(farmName))),
+    footer: (ctx) => _pageFoot(
+        ctx,
+        farmName,
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [_signBox('Done by:'), _signBox('Checked by:')])),
+    build: (ctx) => [
+      row('Farm', farmName),
+      row('Field / block', [block?.name ?? '?', if (i.areaHa != null) fmtHa(i.areaHa)].join(', ')),
+      row('Crop', planting?.label ?? 'No crop'),
+      row('To be done on', fmtDateDisplay(i.plannedOn)),
+      row(spray ? 'Reason (pest, disease, weed)' : 'Why', i.target ?? ''),
+      if (!spray) row('How it goes on', i.method ?? ''),
+      row(spray ? 'Sprayer' : 'Spreader / equipment', i.equipment ?? ''),
+      if (spray) row('Water', i.waterL == null ? '' : fmtQty(i.waterL, 'L')),
+      row('Who must do it', i.operatorName ?? ''),
+      row('Authorised by', i.recommendedBy ?? ''),
+      pw.SizedBox(height: 10),
+      pw.Table(border: pw.TableBorder.all(color: _ink, width: 0.6), columnWidths: widths, children: [
+        pw.TableRow(children: [
+          for (final h in [spray ? 'Chemical' : 'Fertilizer', spray ? 'Active ingredient' : 'Nutrients', 'Rate', 'Total for the block', 'Used (actual)']) _head(h),
+        ]),
+        for (final l in i.products)
+          () {
+            final p = products[l.productId];
+            final unit = p?.unit ?? '';
+            final perWater = spray ? applicationRate(l.quantity, unit, waterL: i.waterL, perWater: true) : null;
+            final perHa = applicationRate(l.quantity, unit, area: i.areaHa);
+            return pw.TableRow(children: [
+              _cell(p?.name ?? '?', bold: true, size: 9, sub: spray && (p?.registrationNo ?? '').isNotEmpty ? 'Reg. ${p!.registrationNo}' : null),
+              _cell(spray ? (p?.activeIngredient ?? '') : (p?.nutrients ?? ''), size: 9),
+              _cell([if (perWater != null) fmtQty(perWater.$1, perWater.$2), if (perHa != null) fmtQty(perHa.$1, perHa.$2)].join('\n'), size: 9),
+              _cell(fmtQty(l.quantity, unit), bold: true, size: 9),
+              _cell(''),
+            ]);
+          }(),
+      ]),
+      if (spray && (harvest != null || rei != null)) ...[
+        pw.SizedBox(height: 8),
+        if (harvest != null) row('Withholding period', 'No harvest before ${fmtDateDisplay(harvest)} (if done on ${fmtDateDisplay(i.plannedOn)})'),
+        if (rei != null && rei > 0) row('Re-entry', 'Nobody in the block for $rei hours after spraying'),
+      ],
+      if (setup) ...[
+        pw.SizedBox(height: 8),
+        row('Vicon RO-M setup', '${fmtQty(kSpreadWidthM, 'm')} wide at ${fmtQty(kSpreadSpeedKmh, 'km/h')}'),
+        for (final l in i.products)
+          row('', '${shedName(products[l.productId]?.name ?? '?')}: ${fmtQty(l.quantity / i.areaHa!, 'kg')}/ha -- ${fmtQty(spreadKgPerMin(l.quantity / i.areaHa!), 'kg')} a minute must come out'),
+        row('', 'Check: run the spreader for 1 minute and weigh what came out.'),
+      ],
+      if ((i.notes ?? '').isNotEmpty) ...[pw.SizedBox(height: 8), row('Notes', i.notes!)],
+      pw.SizedBox(height: 14),
+      _t('When it is done: mark it completed on the phone (Spray & fertilizer) with the amounts used.', size: 9, color: _muted),
+    ],
+  ));
+  return doc;
+}

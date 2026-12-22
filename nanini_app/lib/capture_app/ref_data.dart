@@ -178,6 +178,81 @@ class RefAgroProduct {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'unit': unit};
 }
 
+/// Production: an open instruction to spray / put fertilizer on (the hub
+/// wrote it), to mark completed with the amounts used.
+class RefInstruction {
+  const RefInstruction({
+    required this.id,
+    required this.kind,
+    required this.blockId,
+    required this.plannedOn,
+    this.plantingId,
+    this.target,
+    this.method,
+    this.equipment,
+    this.waterL,
+    this.recommendedBy,
+    this.operatorId,
+    this.operatorName,
+    this.notes,
+    this.products = const [],
+  });
+  final String id;
+
+  /// 'spray' or 'fertilizer'.
+  final String kind;
+  final String blockId;
+  final String plannedOn;
+  final String? plantingId;
+  final String? target;
+  final String? method;
+  final String? equipment;
+  final double? waterL;
+  final String? recommendedBy;
+  final String? operatorId;
+  final String? operatorName;
+  final String? notes;
+
+  /// (product id, quantity for the whole block).
+  final List<(String, double)> products;
+
+  factory RefInstruction.fromJson(Map<String, dynamic> j) => RefInstruction(
+        id: j['id'] as String,
+        kind: j['kind'] as String? ?? 'spray',
+        blockId: j['block_id'] as String,
+        plannedOn: j['planned_on'] as String? ?? '',
+        plantingId: j['planting_id'] as String?,
+        target: j['target'] as String?,
+        method: j['method'] as String?,
+        equipment: j['equipment'] as String?,
+        waterL: (j['water_l'] as num?)?.toDouble(),
+        recommendedBy: j['recommended_by'] as String?,
+        operatorId: j['operator_id'] as String?,
+        operatorName: j['operator_name'] as String?,
+        notes: j['notes'] as String?,
+        products: [
+          for (final l in (j['products'] as List?) ?? const [])
+            if (l is Map && l['product_id'] is String && l['quantity'] is num) (l['product_id'] as String, (l['quantity'] as num).toDouble()),
+        ],
+      );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'block_id': blockId,
+        'planned_on': plannedOn,
+        'planting_id': plantingId,
+        'target': target,
+        'method': method,
+        'equipment': equipment,
+        'water_l': waterL,
+        'recommended_by': recommendedBy,
+        'operator_id': operatorId,
+        'operator_name': operatorName,
+        'notes': notes,
+        'products': [for (final (id, q) in products) {'product_id': id, 'quantity': q}],
+      };
+}
+
 class RefData {
   RefData({
     required this.farms,
@@ -195,6 +270,7 @@ class RefData {
     this.members = const [],
     this.blocks = const [],
     this.agroProducts = const [],
+    this.instructions = const [],
   });
   factory RefData.empty() => RefData(farms: [], people: [], groups: [], tanks: [], vehicles: [], activities: [], shopItems: []);
 
@@ -213,6 +289,7 @@ class RefData {
   /// chemicals and fertilizers (only on phones that have it).
   final List<RefBlock> blocks;
   final List<RefAgroProduct> agroProducts;
+  final List<RefInstruction> instructions;
 
   /// Members of Nanini 121 CC: names only -- on every farm's "Who filled the
   /// diesel?" list. Never in [people] (hours, pay, tuck shop).
@@ -271,6 +348,7 @@ class RefData {
       suppliers: list('suppliers', RefItem.fromJson),
       blocks: [for (final b in ((j['production'] as Map?)?['blocks'] as List?) ?? const []) RefBlock.fromJson((b as Map).cast<String, dynamic>())],
       agroProducts: [for (final b in ((j['production'] as Map?)?['products'] as List?) ?? const []) RefAgroProduct.fromJson((b as Map).cast<String, dynamic>())],
+      instructions: [for (final b in ((j['production'] as Map?)?['instructions'] as List?) ?? const []) RefInstruction.fromJson((b as Map).cast<String, dynamic>())],
       payJson: (j['pay'] as Map?)?.cast<String, dynamic>(),
       moved: list('moved', RefMove.fromJson),
       clocked: {
@@ -295,7 +373,11 @@ class RefData {
         'shop_items': shopItems.map((e) => e.toJson()).toList(),
         'suppliers': suppliers.map((e) => e.toJson()).toList(),
         if (blocks.isNotEmpty || agroProducts.isNotEmpty)
-          'production': {'blocks': blocks.map((e) => e.toJson()).toList(), 'products': agroProducts.map((e) => e.toJson()).toList()},
+          'production': {
+            'blocks': blocks.map((e) => e.toJson()).toList(),
+            'products': agroProducts.map((e) => e.toJson()).toList(),
+            'instructions': instructions.map((e) => e.toJson()).toList(),
+          },
         'moved': moved.map((e) => e.toJson()).toList(),
         'clocked': [
           for (final e in clocked.entries)

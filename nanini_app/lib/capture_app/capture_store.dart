@@ -76,6 +76,16 @@ class CaptureStore extends ChangeNotifier {
 
   /// People sent to work on [farmId] on [date] (yyyy-MM-dd) by another
   /// farm's group: from the hub, and from hours clocked on this phone.
+  /// The instructions still to do: not already marked completed on this
+  /// phone (waiting to send, or sent and not turned down).
+  List<RefInstruction> get openInstructions {
+    final done = {
+      for (final e in [...queue, ...sent])
+        if (e.status != 'rejected' && e.payload['instruction_id'] is String) e.payload['instruction_id'] as String,
+    };
+    return ref.instructions.where((i) => !done.contains(i.id)).toList();
+  }
+
   List<RefMove> sentToFarm(String? farmId, String date) {
     final out = <String, RefMove>{};
     for (final m in ref.moved) {

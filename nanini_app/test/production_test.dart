@@ -91,6 +91,30 @@ class _LabelRepo extends ProductionRepository {
   }
 }
 
+class _InstructionRepo extends ProductionRepository {
+  final saved = <AgroInstruction>[];
+  @override
+  Future<void> saveInstruction(AgroInstruction i) async => saved.add(i);
+}
+
+AgroInstruction _instruction({String id = 'i1', String status = 'open'}) => AgroInstruction(
+      id: id,
+      kind: 'spray',
+      farmId: 'f1',
+      blockId: 'b1',
+      plantingId: 'pl1',
+      plannedOn: '2026-12-23',
+      areaHa: 2,
+      target: 'Aphids',
+      equipment: 'Jacto Condor M12 Spray - 800L',
+      waterL: 600,
+      operatorId: 'e1',
+      operatorName: 'Anna Test',
+      recommendedBy: 'Test Manager',
+      products: [AppProduct(productId: 'c1', quantity: 3)],
+      status: status,
+    );
+
 int _pages(List<int> bytes) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(bytes)).length;
 
 void main() {
@@ -594,6 +618,127 @@ void main() {
     expect(e.payload['water_l'], 600);
     expect(e.payload['employee_id'], 'e1');
     expect([for (final l in e.payload['products'] as List) (l as Map)['quantity']], [4, 1.5]);
+  });
+
+  instructionTests();
+}
+
+void instructionTests() {
+  test('An instruction reads and writes its row; as a draft it has the products', () {
+    final row = _instruction().toRow();
+    expect(row['planned_on'], '2026-12-23');
+    expect(row['products'], [
+      {'product_id': 'c1', 'quantity': 3.0, 'rate': null, 'rate_unit': null},
+    ]);
+    final back = AgroInstruction.fromJson({...row, 'id': 'i1', 'status': 'submitted'});
+    expect(back.products.single.quantity, 3);
+    expect(back.status, 'submitted');
+    expect(AgroInstruction.statusLabel('submitted'), 'Done -- waiting for approval');
+    final d = back.toDraft();
+    expect((d.blockId, d.date, d.operatorName, d.products.single.productId), ('b1', '2026-12-23', 'Anna Test', 'c1'));
+  });
+
+  testWidgets('Hub: a new spray instruction -- no times, safety wear, weather or harvest date; saved as open', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _InstructionRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Testfarm')],
+        employees: [Employee(id: 'e1', firstName: 'Anna', lastName: 'Test', farmId: 'f1')],
+        blocks: _blocks,
+        plantings: _plantings,
+        products: _products,
+      );
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'spray', farmId: 'f1', blockId: 'b1', asInstruction: true)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('New spray instruction', findRichText: true), findsOneWidget);
+    expect(find.byKey(const Key('app_safety_1')), findsNothing);
+    expect(find.byKey(const Key('app_harvest')), findsNothing);
+    expect(find.widgetWithText(TextField, 'Weather (wind, temperature)'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Start (07:30)'), findsNothing);
+    expect(find.textContaining('To be done on'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Who must do it (full name)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('app_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Testacide 500 SC').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('app_qty_0')), '3');
+    await tester.enterText(find.widgetWithText(TextField, 'Justification / reason (pest, disease, weed)'), 'Aphids');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_save')));
+    await tester.pumpAndSettle();
+    final i = repo.saved.single;
+    expect((i.id, i.status, i.kind, i.blockId, i.target, i.areaHa), ('', 'open', 'spray', 'b1', 'Aphids', 2.0));
+    expect(i.products.single.quantity, 3);
+  });
+
+  testWidgets('Hub: the instructions still to do show on the Spray tab, the print builds', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = _data()..set(instructions: [_instruction(), _instruction(id: 'i2', status: 'submitted'), _instruction(id: 'i3', status: 'completed')]);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: Scaffold(body: RegisterTab(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'spray'))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new_instruction_spray')), findsOneWidget);
+    expect(find.text('Instructions to do (2)'), findsOneWidget);
+    expect(find.byKey(const Key('instruction_i1')), findsOneWidget);
+    expect(find.byKey(const Key('instruction_i3')), findsNothing);
+    expect(find.textContaining('Testacide 500 SC 3 L · by Anna Test · Open'), findsOneWidget);
+    expect(find.textContaining('Done -- waiting for approval'), findsOneWidget);
+    final pdf = await (await buildInstructionPdf(data: data, instruction: _instruction(), farmName: 'Testfarm')).save();
+    expect(_pages(pdf), 1);
+  });
+
+  testWidgets('Phone: an instruction marked completed with the amount used', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final store = CaptureStore.forTest(RefData(
+      farms: const [RefItem('f1', 'Testfarm')],
+      people: const [RefPerson(id: 'e1', name: 'Anna Test', farmId: 'f1')],
+      groups: const [],
+      tanks: const [],
+      vehicles: const [],
+      activities: const [],
+      shopItems: const [],
+      blocks: const [RefBlock(id: 'b1', name: 'Block 3', farmId: 'f1', kind: 'block', crop: 'Peppers Test Red', plantingId: 'pl1')],
+      agroProducts: const [RefAgroProduct(id: 'c1', name: 'Testacide 500 SC', kind: 'chemical')],
+      instructions: [RefInstruction.fromJson({..._instruction().toRow(), 'id': 'i1'})],
+    ));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: ProductionFlow())));
+    await tester.pumpAndSettle();
+    Future<void> tap(String t) async {
+      final f = find.text(t, findRichText: true);
+      await tester.ensureVisible(f.first);
+      await tester.tap(f.first);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Is it an instruction?'), findsOneWidget);
+    await tap('SPRAY: Block 3');
+    await tap('TODAY');
+    expect(find.text('How much Testacide 500 SC was used?'), findsOneWidget);
+    await tap('⌫');
+    await tap('2');
+    await tap(',');
+    await tap('5');
+    await tap('NEXT');
+    await tap('Anna Test');
+    expect(find.text('Testacide 500 SC: 2,5 L used (instruction 3 L)'), findsOneWidget);
+    await tap('SAVE');
+    expect(find.text('SAVED'), findsOneWidget);
+    final e = store.queue.single;
+    expect(e.module, CaptureModule.spray);
+    expect((e.payload['instruction_id'], e.payload['block_id'], e.payload['target'], e.payload['water_l'], e.payload['recommended_by']), ('i1', 'b1', 'Aphids', 600, 'Test Manager'));
+    expect([for (final l in e.payload['products'] as List) (l as Map)['quantity']], [2.5]);
+    expect(e.payload.containsKey('safety_wear'), isFalse);
+    // Done on this phone: not offered again.
+    expect(store.openInstructions, isEmpty);
+    // Approved in the hub: the record has who authorised it and the sprayer.
+    final app = applicationFromCapture(e, blocks: _blocks, plantings: _plantings, products: _products);
+    expect((app.recommendedBy, app.equipment, app.products.single.quantity), ('Test Manager', 'Jacto Condor M12 Spray - 800L', 2.5));
   });
 }
 

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/formatters.dart' show fmtDateDisplay;
 import '../../features/capture/capture_models.dart';
 import '../capture_store.dart';
 import '../capture_widgets.dart';
 import '../ref_data.dart';
 
-enum _S { kind, day, block, product, qty, more, target, method, water, safety, person, check }
+enum _S { instruction, kind, day, block, product, qty, more, target, method, water, safety, actual, person, check }
 
 /// The safety wear on the spray record, numbered as on the sheet.
 const _safetyItems = ['Goggles', 'Protective clothing', 'Respiratory mask', 'Dust mask', 'Gloves', 'Boots'];
@@ -36,13 +37,72 @@ class _ProductionFlowState extends State<ProductionFlow> {
   RefPerson? person;
   int i = 0;
 
-  List<_S> get steps => spray == false
-      ? const [_S.kind, _S.day, _S.block, _S.product, _S.qty, _S.more, _S.method, _S.target, _S.person, _S.check]
-      : const [_S.kind, _S.day, _S.block, _S.product, _S.qty, _S.more, _S.target, _S.water, _S.safety, _S.person, _S.check];
+  /// The instruction being marked completed (null: something else).
+  RefInstruction? instr;
+
+  /// Per instructed product: the amount used, and which one is asked now.
+  final actual = <String>[];
+  int ai = 0;
+
+  /// Open instructions on this phone when the flow started: asked first.
+  late final bool offer = context.read<CaptureStore>().openInstructions.isNotEmpty;
+
+  List<_S> get steps => instr != null
+      ? const [_S.instruction, _S.day, _S.actual, _S.person, _S.check]
+      : [
+          if (offer) _S.instruction,
+          ...(spray == false
+              ? const [_S.kind, _S.day, _S.block, _S.product, _S.qty, _S.more, _S.method, _S.target, _S.person, _S.check]
+              : const [_S.kind, _S.day, _S.block, _S.product, _S.qty, _S.more, _S.target, _S.water, _S.safety, _S.person, _S.check]),
+        ];
 
   void go(_S s) => setState(() => i = steps.indexOf(s));
   void next() => setState(() => i = (i + 1).clamp(0, steps.length - 1));
+
+  static String _num(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toString();
+
+  /// Start from [x]: its block, products (the amounts as instructed), reason,
+  /// method, water and the person it was given to.
+  void _pick(RefInstruction x, RefData ref) {
+    final b = ref.blocks.where((b) => b.id == x.blockId).firstOrNull;
+    if (b == null) return _need('That field / block is not on this phone yet: press SYNC first');
+    final byId = {for (final p in ref.agroProducts) p.id: p};
+    setState(() {
+      instr = x;
+      spray = x.kind == 'spray';
+      block = b;
+      lines
+        ..clear()
+        ..addAll([for (final (id, q) in x.products) if (byId[id] != null) (byId[id]!, q)]);
+      actual
+        ..clear()
+        ..addAll([for (final (_, q) in lines) _num(q)]);
+      ai = 0;
+      targetCtrl.text = x.target ?? '';
+      method = x.method;
+      water = x.waterL == null ? '' : _num(x.waterL!);
+      person = ref.people.where((p) => p.id == x.operatorId).firstOrNull;
+      i = 1;
+    });
+  }
+
   void back() {
+    if (s == _S.actual && ai > 0) return setState(() => ai--);
+    if (instr != null && s == _S.day) {
+      // Back to the list: start again.
+      return setState(() {
+        instr = null;
+        spray = null;
+        block = null;
+        lines.clear();
+        actual.clear();
+        targetCtrl.clear();
+        method = null;
+        water = '';
+        person = null;
+        i = 0;
+      });
+    }
     if (i == 0) return Navigator.of(context).pop();
     // From "anything else?" back to the last product's amount.
     if (steps[i] == _S.more && lines.isNotEmpty) {
@@ -57,6 +117,8 @@ class _ProductionFlowState extends State<ProductionFlow> {
     setState(() => i--);
   }
 
+  _S get s => steps[i];
+
   void _need(String msg) => showNeed(context, msg);
 
   @override
@@ -67,8 +129,8 @@ class _ProductionFlowState extends State<ProductionFlow> {
 
   @override
   Widget build(BuildContext context) {
-    final ref = context.watch<CaptureStore>().ref;
-    final s = steps[i];
+    final store = context.watch<CaptureStore>();
+    final ref = store.ref;
     final task = spray == false ? 'Fertilizer' : 'Spray';
     StepPage page(String q, Widget child, {VoidCallback? onNext, String? hint, String nextLabel = 'NEXT', IconData nextIcon = Icons.arrow_forward}) => StepPage(
           task: task,
@@ -86,6 +148,30 @@ class _ProductionFlowState extends State<ProductionFlow> {
     final products = ref.agroProducts.where((p) => p.kind == kind).toList();
 
     switch (s) {
+      case _S.instruction:
+        final open = store.openInstructions;
+        final blocks = {for (final b in ref.blocks) b.id: b.name};
+        final names = {for (final p in ref.agroProducts) p.id: p};
+        return page(
+          'Is it an instruction?',
+          ListView(children: [
+            for (final x in open)
+              BigChoice(
+                emoji: x.kind == 'spray' ? '💧' : '🌱',
+                label: '${x.kind == 'spray' ? 'SPRAY' : 'FERTILIZER'}: ${blocks[x.blockId] ?? '?'}',
+                sub: [
+                  'To do ${fmtDateDisplay(x.plannedOn)}',
+                  for (final (id, q) in x.products) '${names[id]?.name ?? '?'} ${fmtNum(q)} ${names[id]?.unit ?? ''}',
+                  if ((x.operatorName ?? '').isNotEmpty) 'for ${x.operatorName}',
+                ].join(' · '),
+                selected: instr?.id == x.id,
+                onTap: () => _pick(x, ref),
+              ),
+            const SizedBox(height: 12),
+            BigChoice(icon: Icons.arrow_forward, label: 'NO, SOMETHING ELSE', onTap: next),
+          ]),
+          hint: 'Tap the instruction that was done',
+        );
       case _S.kind:
         return page(
           'What was put on?',
@@ -235,6 +321,19 @@ class _ProductionFlowState extends State<ProductionFlow> {
           hint: 'Tap each one that was worn',
           onNext: () => safety.isEmpty ? _need('Tap the safety wear that was worn') : next(),
         );
+      case _S.actual:
+        final (p, planned) = lines[ai];
+        return page(
+          'How much ${p.name} was used?',
+          NumberPad(value: actual[ai], unit: p.unit, onChanged: (v) => setState(() => actual[ai] = v)),
+          hint: 'The instruction: ${fmtNum(planned)} ${p.unit} for the whole ${block?.kind == 'nethouse' ? 'nethouse' : 'block'}. 0 if none was used.',
+          onNext: () {
+            if (padValue(actual[ai]) == null) return _need('Type how much was used');
+            if (ai < lines.length - 1) return setState(() => ai++);
+            if (![for (final a in actual) padValue(a) ?? 0].any((q) => q > 0)) return _need('Type how much was used');
+            next();
+          },
+        );
       case _S.person:
         return page(
           spray == false ? 'Who put it on?' : 'Who sprayed?',
@@ -254,11 +353,16 @@ class _ProductionFlowState extends State<ProductionFlow> {
           ListView(children: [
             CheckLine(icon: Icons.event, text: day == null ? '' : dayStr(day!)),
             CheckLine(icon: Icons.grid_on, text: '${block?.name ?? ''}${(block?.crop ?? '').isEmpty ? '' : ' (${block!.crop})'}'),
-            for (final (p, q) in lines) CheckLine(icon: spray == false ? Icons.grass : Icons.science, text: '${p.name}: ${fmtNum(q)} ${p.unit}'),
+            if (instr != null) CheckLine(icon: Icons.assignment_outlined, text: 'Instruction for ${fmtDateDisplay(instr!.plannedOn)}'),
+            for (final (n, (p, q)) in lines.indexed)
+              CheckLine(
+                icon: spray == false ? Icons.grass : Icons.science,
+                text: instr == null ? '${p.name}: ${fmtNum(q)} ${p.unit}' : '${p.name}: ${fmtNum(padValue(actual[n]) ?? 0)} ${p.unit} used (instruction ${fmtNum(q)} ${p.unit})',
+              ),
             if (targetCtrl.text.trim().isNotEmpty) CheckLine(icon: Icons.bug_report_outlined, text: targetCtrl.text.trim()),
             if (method != null) CheckLine(icon: Icons.agriculture, text: method!),
             if (spray == true && water.isNotEmpty) CheckLine(icon: Icons.water_drop, text: '${water.replaceAll('.', ',')} L water'),
-            if (spray == true) CheckLine(icon: Icons.health_and_safety, text: [for (final n in safety.toList()..sort()) _safetyItems[n - 1]].join(', ')),
+            if (spray == true && instr == null) CheckLine(icon: Icons.health_and_safety, text: [for (final n in safety.toList()..sort()) _safetyItems[n - 1]].join(', ')),
             if (person != null) CheckLine(icon: Icons.person, text: person!.name),
           ]),
           hint: 'If something is wrong, press BACK',
@@ -274,7 +378,19 @@ class _ProductionFlowState extends State<ProductionFlow> {
     final b = block!;
     final isSpray = spray == true;
     final w = padValue(water);
+    final x = instr;
+    final used = x == null
+        ? lines
+        : [
+            for (final (n, (p, _)) in lines.indexed)
+              if ((padValue(actual[n]) ?? 0) > 0) (p, padValue(actual[n])!),
+          ];
     await store.add(isSpray ? CaptureModule.spray : CaptureModule.fertilizer, {
+      if (x != null) ...{
+        'instruction_id': x.id,
+        'equipment': x.equipment,
+        'recommended_by': x.recommendedBy,
+      },
       'block_id': b.id,
       'block_name': b.name,
       'planting_id': b.plantingId,
@@ -283,13 +399,13 @@ class _ProductionFlowState extends State<ProductionFlow> {
       'target': targetCtrl.text.trim().isEmpty ? null : targetCtrl.text.trim(),
       if (!isSpray) 'method': method,
       if (isSpray && w != null && w > 0) 'water_l': w,
-      if (isSpray) 'safety_wear': (safety.toList()..sort()).join(','),
+      if (isSpray && x == null) 'safety_wear': (safety.toList()..sort()).join(','),
       'employee_id': person?.id,
       'employee_name': person?.name,
       'products': [
-        for (final (p, q) in lines) {'product_id': p.id, 'product_name': p.name, 'unit': p.unit, 'quantity': q},
+        for (final (p, q) in used) {'product_id': p.id, 'product_name': p.name, 'unit': p.unit, 'quantity': q},
       ],
-    }, '${isSpray ? 'Spray' : 'Fertilizer'} on ${b.name}: ${lines.map((l) => l.$1.name).join(', ')}');
+    }, '${isSpray ? 'Spray' : 'Fertilizer'}${x == null ? '' : ' (instruction)'} on ${b.name}: ${used.map((l) => l.$1.name).join(', ')}');
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => SavedScreen(task: isSpray ? 'spray' : 'fertilizer', another: (_) => const ProductionFlow())),

@@ -25,6 +25,20 @@ class ProductionRepository {
   Stream<List<AgroApplication>> watchApplications() =>
       watchAllRows('agro_applications', orderBy: 'applied_on').map((r) => r.map(AgroApplication.fromJson).toList());
 
+  /// docs/sql/production_instructions.sql.
+  Stream<List<AgroInstruction>> watchInstructions() =>
+      watchAllRows('agro_instructions', orderBy: 'planned_on').map((r) => r.map(AgroInstruction.fromJson).toList());
+
+  Future<void> saveInstruction(AgroInstruction i) async {
+    if (i.id.isEmpty) {
+      await sb.from('agro_instructions').insert(i.toRow());
+    } else {
+      await sb.from('agro_instructions').update(i.toRow()).eq('id', i.id);
+    }
+  }
+
+  Future<void> deleteInstruction(String id) => sb.from('agro_instructions').delete().eq('id', id);
+
   Stream<List<AppProduct>> watchApplicationProducts() =>
       watchAllRows('agro_application_products', orderBy: 'application_id').map((r) => r.map(AppProduct.fromJson).toList());
 
@@ -126,6 +140,7 @@ AgroApplication applicationFromCapture(CaptureEntry e, {required List<Production
     operatorId: p['employee_id'] as String?,
     operatorName: p['employee_name'] as String?,
     equipment: p['equipment'] as String?,
+    recommendedBy: p['recommended_by'] as String?,
     waterL: water,
     method: p['method'] as String?,
     safetyWear: p['safety_wear'] as String?,

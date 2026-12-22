@@ -17,16 +17,31 @@ Future<bool?> showApplicationForm(BuildContext context, ProductionData data,
       builder: (_) => ApplicationForm(data: data, kind: existing?.kind ?? kind, farmId: existing?.farmId ?? farmId, blockId: existing?.blockId ?? blockId, existing: existing),
     ));
 
+/// A new instruction to spray / put fertilizer on, or [existing] to change.
+/// Returns true when saved.
+Future<bool?> showInstructionForm(BuildContext context, ProductionData data,
+        {required String kind, required String farmId, String? blockId, AgroInstruction? existing}) =>
+    Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => ApplicationForm(
+          data: data, kind: existing?.kind ?? kind, farmId: existing?.farmId ?? farmId, blockId: existing?.blockId ?? blockId, instruction: existing, asInstruction: true),
+    ));
+
 /// The sprayers the chemicals are applied with (a spray's equipment).
 const kSprayers = ['Knapsack - 16L', 'Jacto Condor M12 Spray - 800L', 'Jacto Coral AM14 Spray - 2000L'];
 
 class ApplicationForm extends StatefulWidget {
-  const ApplicationForm({super.key, required this.data, required this.kind, required this.farmId, this.blockId, this.existing});
+  const ApplicationForm({super.key, required this.data, required this.kind, required this.farmId, this.blockId, this.existing, this.instruction, this.asInstruction = false});
   final ProductionData data;
   final String kind;
   final String farmId;
   final String? blockId;
   final AgroApplication? existing;
+
+  /// An instruction (what must go on), not the record of what went on: no
+  /// times, safety wear, weather, left-over mix or harvest date.
+  final bool asInstruction;
+  final AgroInstruction? instruction;
   @override
   State<ApplicationForm> createState() => _ApplicationFormState();
 }
@@ -43,28 +58,32 @@ class _Line {
 class _ApplicationFormState extends State<ApplicationForm> {
   ProductionData get data => widget.data;
   bool get spray => widget.kind == 'spray';
-  late String date = widget.existing?.date ?? todayStr();
+  bool get instr => widget.asInstruction;
+
+  /// What the form starts from: the application or the instruction.
+  late final AgroApplication? _base = widget.existing ?? widget.instruction?.toDraft();
+  late String date = _base?.date ?? todayStr();
   String? blockId;
   String? plantingId;
-  late final area = TextEditingController(text: _n(widget.existing?.areaHa));
-  late final start = TextEditingController(text: widget.existing?.startTime ?? '');
-  late final end = TextEditingController(text: widget.existing?.endTime ?? '');
-  late final target = TextEditingController(text: widget.existing?.target ?? '');
-  late final water = TextEditingController(text: _n(widget.existing?.waterL));
-  late final equipment = TextEditingController(text: widget.existing?.equipment ?? '');
-  late final operator = TextEditingController(text: widget.existing?.operatorName ?? '');
+  late final area = TextEditingController(text: _n(_base?.areaHa));
+  late final start = TextEditingController(text: _base?.startTime ?? '');
+  late final end = TextEditingController(text: _base?.endTime ?? '');
+  late final target = TextEditingController(text: _base?.target ?? '');
+  late final water = TextEditingController(text: _n(_base?.waterL));
+  late final equipment = TextEditingController(text: _base?.equipment ?? '');
+  late final operator = TextEditingController(text: _base?.operatorName ?? '');
   String? operatorId;
-  late final recommended = TextEditingController(text: widget.existing?.recommendedBy ?? '');
-  late final weather = TextEditingController(text: widget.existing?.weather ?? '');
-  late final notes = TextEditingController(text: widget.existing?.notes ?? '');
-  late final surplus = TextEditingController(text: widget.existing?.surplus ?? '');
-  late String? method = widget.existing?.method;
-  late String? endDate = widget.existing?.endDate;
-  late String? harvestDate = widget.existing?.harvestDate;
-  late final Set<int> safety = {...?widget.existing?.safetyNumbers};
-  late final List<_Line> lines = widget.existing == null || widget.existing!.products.isEmpty
+  late final recommended = TextEditingController(text: _base?.recommendedBy ?? '');
+  late final weather = TextEditingController(text: _base?.weather ?? '');
+  late final notes = TextEditingController(text: _base?.notes ?? '');
+  late final surplus = TextEditingController(text: _base?.surplus ?? '');
+  late String? method = _base?.method;
+  late String? endDate = _base?.endDate;
+  late String? harvestDate = _base?.harvestDate;
+  late final Set<int> safety = {...?_base?.safetyNumbers};
+  late final List<_Line> lines = _base == null || _base.products.isEmpty
       ? [_Line()]
-      : [for (final l in widget.existing!.products) _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '')];
+      : [for (final l in _base.products) _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '')];
   bool saving = false;
 
   static String _n(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
@@ -72,9 +91,9 @@ class _ApplicationFormState extends State<ApplicationForm> {
   @override
   void initState() {
     super.initState();
-    operatorId = widget.existing?.operatorId;
-    _setBlock(widget.blockId, keepArea: widget.existing != null);
-    if (widget.existing != null) plantingId = widget.existing!.plantingId;
+    operatorId = _base?.operatorId;
+    _setBlock(widget.blockId, keepArea: _base != null);
+    if (_base != null) plantingId = _base.plantingId;
   }
 
   void _setBlock(String? id, {bool keepArea = false}) {
@@ -145,6 +164,24 @@ class _ApplicationFormState extends State<ApplicationForm> {
 
   Future<void> _save() async {
     final a = _build()!;
+    if (instr) {
+      final missing = [
+        if (blockId == null) 'the field, block or nethouse',
+        if (a.products.isEmpty) 'a product and how much',
+        if (spray && (a.target ?? '').isEmpty) 'the pest, disease or weed',
+        if ((a.areaHa ?? 0) <= 0) 'the area (ha)',
+      ];
+      if (missing.isNotEmpty) {
+        await showProblem(context, 'Fill in ${missing.join(', ')}.');
+        return;
+      }
+      setState(() => saving = true);
+      final ok = await trySave(context, () => data.repo.saveInstruction(AgroInstruction.fromDraft(a, id: widget.instruction?.id ?? '', status: widget.instruction?.status ?? 'open')));
+      if (!mounted) return;
+      setState(() => saving = false);
+      if (ok) Navigator.pop(context, true);
+      return;
+    }
     final missing = _missing(a);
     if (missing.isNotEmpty) {
       await showProblem(context, 'Fill in ${missing.join(', ')}.');
@@ -167,7 +204,10 @@ class _ApplicationFormState extends State<ApplicationForm> {
     final rei = reEntryHours(draft, data.productsById);
     final people = data.peopleOf(widget.farmId);
     return Scaffold(
-      appBar: NaniniAppBar(title: '${widget.existing == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} application'),
+      appBar: NaniniAppBar(
+          title: instr
+              ? '${widget.instruction == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} instruction'
+              : '${widget.existing == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} application'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -205,14 +245,16 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       ),
                       SizedBox(width: 130, child: TextField(controller: area, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Area (ha)'), onChanged: (_) => setState(() {}))),
                       OutlinedButton.icon(
+                        key: const Key('app_date'),
                         icon: const Icon(Icons.event),
-                        label: Text(fmtDateDisplay(date)),
+                        label: Text(instr ? 'To be done on ${fmtDateDisplay(date)}' : fmtDateDisplay(date)),
                         onPressed: () async {
-                          final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
+                          final d = await pickDate(context,
+                              initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(Duration(days: instr ? 365 : 1)));
                           if (d != null) setState(() => date = toDateStr(d));
                         },
                       ),
-                      if (spray)
+                      if (spray && !instr)
                         OutlinedButton.icon(
                           icon: const Icon(Icons.event_repeat),
                           label: Text(endDate == null || endDate!.compareTo(date) <= 0 ? 'Finished the same day' : 'Finished ${fmtDateDisplay(endDate)}'),
@@ -221,7 +263,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                             if (d != null) setState(() => endDate = toDateStr(d));
                           },
                         ),
-                      if (spray) ...[
+                      if (spray && !instr) ...[
                         SizedBox(width: 260, child: TextField(controller: start, decoration: const InputDecoration(labelText: 'Start (07:30)'))),
                         SizedBox(width: 260, child: TextField(controller: end, decoration: const InputDecoration(labelText: 'End (09:15)'))),
                       ],
@@ -291,7 +333,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                     ..._labelWarnings(draft),
                     if (draft.products.isNotEmpty) _costLine(draft),
                     if (!spray && method == 'Broadcast' && equipment.text.trim() == kViconRoM) _spreadSetup(draft),
-                    if (spray) ...[
+                    if (spray && !instr) ...[
                       const SizedBox(height: 12),
                       Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                         OutlinedButton.icon(
@@ -310,7 +352,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                     ],
                   ]),
                   _Section('Who and how', [
-                    if (spray) ...[
+                    if (spray && !instr) ...[
                       Text('Safety wear', style: Theme.of(context).textTheme.labelLarge),
                       const SizedBox(height: 6),
                       Wrap(spacing: 8, runSpacing: 6, children: [
@@ -338,7 +380,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                             key: const Key('app_operator'),
                             controller: c,
                             focusNode: focus,
-                            decoration: const InputDecoration(labelText: 'Operator (full name)'),
+                            decoration: InputDecoration(labelText: instr ? 'Who must do it (full name)' : 'Operator (full name)'),
                             onChanged: (v) {
                               operator.text = v;
                               operatorId = null;
@@ -368,8 +410,8 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       else if (method != 'Broadcast')
                         SizedBox(width: 260, child: TextField(controller: equipment, decoration: const InputDecoration(labelText: 'Spreader / equipment'))),
                       SizedBox(width: 300, child: TextField(controller: recommended, decoration: const InputDecoration(labelText: 'Authorised by (full name)'))),
-                      if (spray) SizedBox(width: 300, child: TextField(controller: weather, decoration: const InputDecoration(labelText: 'Weather (wind, temperature)'))),
-                      if (spray)
+                      if (spray && !instr) SizedBox(width: 300, child: TextField(controller: weather, decoration: const InputDecoration(labelText: 'Weather (wind, temperature)'))),
+                      if (spray && !instr)
                         SizedBox(width: 400, child: TextField(controller: surplus, decoration: const InputDecoration(labelText: 'Mix left over / tank washings: what was done with it'))),
                     ]),
                     const SizedBox(height: 12),

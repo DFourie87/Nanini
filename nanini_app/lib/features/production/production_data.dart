@@ -28,6 +28,7 @@ class ProductionData extends ChangeNotifier {
   List<AgroApplication> _apps = [];
   List<AppProduct> _lines = [];
   List<AgroApplication> applications = [];
+  List<AgroInstruction> instructions = [];
   Object? error;
   bool loaded = false;
 
@@ -54,6 +55,12 @@ class ProductionData extends ChangeNotifier {
       _apps = v;
       applications = withLines(_apps, _lines);
     });
+    // Until docs/sql/production_instructions.sql is run there is no table:
+    // no instructions, and the rest still works.
+    _subs.add(repo.watchInstructions().listen((v) {
+      instructions = v;
+      notifyListeners();
+    }, onError: (Object _) {}));
     on(repo.watchApplicationProducts(), (v) {
       _lines = v;
       applications = withLines(_apps, _lines);
@@ -74,6 +81,7 @@ class ProductionData extends ChangeNotifier {
     List<AgroProduct>? products,
     List<StockMove>? moves,
     List<AgroApplication>? applications,
+    List<AgroInstruction>? instructions,
   }) {
     this.farms = farms ?? this.farms;
     this.employees = employees ?? this.employees;
@@ -82,6 +90,7 @@ class ProductionData extends ChangeNotifier {
     this.products = products ?? this.products;
     this.moves = moves ?? this.moves;
     this.applications = applications ?? this.applications;
+    this.instructions = instructions ?? this.instructions;
     loaded = true;
     notifyListeners();
   }
