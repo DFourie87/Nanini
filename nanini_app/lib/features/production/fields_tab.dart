@@ -531,11 +531,7 @@ class _PlantingFormState extends State<_PlantingForm> {
           const SizedBox(height: 12),
           TextField(controller: area, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Area planted (ha), if not all of it')),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: TextField(controller: seedSource, decoration: const InputDecoration(labelText: 'Seed / plants from (supplier)'))),
-            const SizedBox(width: 12),
-            Expanded(child: TextField(controller: seedBatch, decoration: const InputDecoration(labelText: 'Batch / certificate no.'))),
-          ]),
+          TextField(controller: seedSource, decoration: const InputDecoration(labelText: 'Seed / plants from (supplier)')),
           const SizedBox(height: 12),
           _date('Planted', planted, (v) => planted = v),
           _date('Harvest started', start, (v) => start = v),

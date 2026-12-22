@@ -232,12 +232,11 @@ Future<pw.Document> buildSprayRegister({required ProductionData data, required S
 pw.TableRow _sprayRow(AgroApplication a, AppProduct l, AgroProduct? p, {required bool first, required Map<String, AgroProduct> products}) {
   final (q, total) = _quantity(a, l, p);
   final reg = (p?.registrationNo ?? '').isEmpty ? null : 'Reg. ${p!.registrationNo}';
-  final batch = (l.batchNo ?? '').isEmpty ? null : 'Batch ${l.batchNo}';
   final harvest = earliestHarvest(a, products);
   final late = a.harvestDate != null && harvest != null && a.harvestDate!.compareTo(harvest) < 0;
   return pw.TableRow(verticalAlignment: pw.TableCellVerticalAlignment.top, children: [
     first ? _cell(_dates(a), sub: _times(a)) : _cell(''),
-    _cell(p?.name ?? '?', bold: true, sub: [?reg, ?batch].join('\n')),
+    _cell(p?.name ?? '?', bold: true, sub: reg),
     _cell(p?.activeIngredient ?? ''),
     _cell(q, sub: total),
     first ? _cell(a.target ?? '', sub: a.surplus == null ? null : 'Left-over mix: ${a.surplus}') : _cell(''),
@@ -321,7 +320,7 @@ Future<pw.Document> buildFertilizerRegister({required ProductionData data, requi
         bool has(double? v) => (v ?? 0) > 0;
         rows.add(pw.TableRow(verticalAlignment: pw.TableCellVerticalAlignment.top, children: [
           i == 0 ? _cell(fmtDateDisplay(a.date), sub: a.isSpray ? 'Foliar (in the spray)' : a.method) : _cell(''),
-          _cell(pr?.name ?? '?', bold: true, sub: [if ((pr?.nutrients ?? '').isNotEmpty) pr!.nutrients!, if ((l.batchNo ?? '').isNotEmpty) 'Batch ${l.batchNo}'].join('\n')),
+          _cell(pr?.name ?? '?', bold: true, sub: (pr?.nutrients ?? '').isEmpty ? null : pr!.nutrients!),
           _cell(q, sub: sub),
           i == 0 ? _cell(a.operatorName ?? '') : _cell(''),
           i == 0 ? _cell(a.recommendedBy ?? '') : _cell(''),
@@ -414,7 +413,6 @@ pw.TableRow _stockRow(StockLine l, String unit) {
   final out = l.change < -0.0005;
   final detail = [
     if ((m?.invoiceNo ?? '').isNotEmpty) 'Inv. ${m!.invoiceNo}',
-    if ((m?.batchNo ?? '').isNotEmpty) 'Batch ${m!.batchNo}',
     if ((m?.expiryDate ?? '').isNotEmpty) 'Expires ${fmtDateDisplay(m!.expiryDate)}',
     if (a != null && (a.operatorName ?? '').isNotEmpty) a.operatorName!,
     if (m != null && (m.doneBy ?? '').isNotEmpty) m.doneBy!,

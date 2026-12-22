@@ -488,7 +488,6 @@ class _ApplicationFormState extends State<ApplicationForm> {
               onChanged: (_) => setState(() {}),
             ),
           ),
-          SizedBox(width: 140, child: TextField(controller: l.batch, decoration: const InputDecoration(labelText: 'Batch no.'))),
           if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
           if (p != null && q != null && q > 0)
             Text(p.price == null ? 'No price yet' : fmtRCents(q * p.price!),

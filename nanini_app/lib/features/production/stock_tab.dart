@@ -257,7 +257,6 @@ class StockCardPage extends StatelessWidget {
                           DataCell(Text([
                             l.what,
                             if ((l.move?.invoiceNo ?? '').isNotEmpty) 'inv. ${l.move!.invoiceNo}',
-                            if ((l.move?.batchNo ?? '').isNotEmpty) 'batch ${l.move!.batchNo}',
                             if ((l.move?.doneBy ?? '').isNotEmpty) 'by ${l.move!.doneBy}',
                           ].join(' · '))),
                           DataCell(Text(l.counted != null ? 'counted ${fmtQty(l.counted, p.unit)}' : '${l.change > 0 ? '+' : ''}${fmtQty(l.change, p.unit)}')),
@@ -396,8 +395,6 @@ class _MoveFormState extends State<_MoveForm> {
               ),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: TextField(controller: batch, decoration: const InputDecoration(labelText: 'Batch no.'))),
-                const SizedBox(width: 12),
                 OutlinedButton(
                   onPressed: () async {
                     final d = await pickDate(context, initialDate: parseDateStr(expiry) ?? DateTime.now().add(const Duration(days: 365)), firstDate: DateTime(2020), lastDate: DateTime(2040), helpText: 'Expiry date');
