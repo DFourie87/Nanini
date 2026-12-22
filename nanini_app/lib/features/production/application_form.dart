@@ -17,6 +17,9 @@ Future<bool?> showApplicationForm(BuildContext context, ProductionData data,
       builder: (_) => ApplicationForm(data: data, kind: existing?.kind ?? kind, farmId: existing?.farmId ?? farmId, blockId: existing?.blockId ?? blockId, existing: existing),
     ));
 
+/// The sprayers the chemicals are applied with (a spray's equipment).
+const kSprayers = ['Knapsack - 16L', 'Jacto Condor M12 Spray - 800L', 'Jacto Coral AM14 Spray - 2000L'];
+
 class ApplicationForm extends StatefulWidget {
   const ApplicationForm({super.key, required this.data, required this.kind, required this.farmId, this.blockId, this.existing});
   final ProductionData data;
@@ -323,7 +326,27 @@ class _ApplicationFormState extends State<ApplicationForm> {
                           ),
                         ),
                       ),
-                      SizedBox(width: 260, child: TextField(controller: equipment, decoration: InputDecoration(labelText: spray ? 'Sprayer / equipment' : 'Spreader / equipment'))),
+                      if (spray)
+                        SizedBox(
+                          width: 300,
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('app_equipment'),
+                            isExpanded: true,
+                            initialValue: equipment.text.trim().isEmpty ? null : equipment.text.trim(),
+                            decoration: const InputDecoration(labelText: 'Sprayer'),
+                            items: [
+                              // One typed in before the list (kept when the spray is edited).
+                              for (final e in [
+                                ...kSprayers,
+                                if (equipment.text.trim().isNotEmpty && !kSprayers.contains(equipment.text.trim())) equipment.text.trim(),
+                              ])
+                                DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) => setState(() => equipment.text = v ?? ''),
+                          ),
+                        )
+                      else
+                        SizedBox(width: 260, child: TextField(controller: equipment, decoration: const InputDecoration(labelText: 'Spreader / equipment'))),
                       SizedBox(width: 300, child: TextField(controller: recommended, decoration: const InputDecoration(labelText: 'Authorised by (full name)'))),
                       if (spray) SizedBox(width: 300, child: TextField(controller: weather, decoration: const InputDecoration(labelText: 'Weather (wind, temperature)'))),
                       if (spray)

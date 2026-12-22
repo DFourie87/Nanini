@@ -484,6 +484,15 @@ void main() {
     expect(find.textContaining('not registered for Peppers'), findsOneWidget);
     expect(find.textContaining('Withholding period: harvest from'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('app_operator')), 'Anna Test');
+    // The sprayer from the list.
+    await tester.tap(find.byKey(const Key('app_equipment')));
+    await tester.pumpAndSettle();
+    for (final s in kSprayers) {
+      expect(find.text(s), findsWidgets);
+    }
+    await tester.tap(find.text('Jacto Condor M12 Spray - 800L').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Jacto Condor M12 Spray - 800L'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('app_save')));
     await tester.tap(find.byKey(const Key('app_save')));
     await tester.pumpAndSettle();
