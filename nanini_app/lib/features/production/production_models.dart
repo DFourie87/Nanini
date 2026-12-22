@@ -697,6 +697,19 @@ List<AgroApplication> withLines(List<AgroApplication> apps, List<AppProduct> lin
 
 /// The rate: per hectare ([area]), or per 100 L water for a spray mixed
 /// in [waterL] -- null when there is nothing to work it out from.
+/// The spreaders a fertilizer is broadcast with (an application's equipment).
+const kViconRoM = 'Vicon RO-M Spreader';
+const kSpreaders = [kViconRoM];
+
+/// How the farm spreads with the Vicon RO-M: always 18 m wide at 7 km/h.
+const kSpreadWidthM = 18.0;
+const kSpreadSpeedKmh = 7.0;
+
+/// What must come out of the spreader per minute to put [kgPerHa] on, at
+/// [widthM] wide and [speedKmh]: kg/ha x width x speed / 600 (the catch
+/// test: run it for a minute, weigh what came out).
+double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double speedKmh = kSpreadSpeedKmh}) => kgPerHa * widthM * speedKmh / 600;
+
 (double, String)? applicationRate(double quantity, String unit, {double? area, double? waterL, bool perWater = false}) {
   if (perWater && (waterL ?? 0) > 0) return (quantity / waterL! * 100, '$unit/100 L');
   if ((area ?? 0) > 0) return (quantity / area!, '$unit/ha');

@@ -499,6 +499,34 @@ void main() {
     expect(find.textContaining('the safety wear'), findsOneWidget);
   });
 
+  testWidgets('Fertilizer broadcast: the spreader from the list; the Vicon RO-M setup at 18 m and 7 km/h', (tester) async {
+    expect(spreadKgPerMin(200), closeTo(42, 0.0001)); // 200 x 18 x 7 / 600
+    final data = _data();
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'fertilizer', farmId: 'f1', blockId: 'b1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app_spreader')), findsNothing);
+    await tester.tap(find.text('How it went on'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Broadcast').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_spreader')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(kViconRoM).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LAN 28').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('app_qty_0')), '400'); // on Block 3's 2 ha: 200 kg/ha
+    await tester.pumpAndSettle();
+    final setup = tester.widget<Text>(find.descendant(of: find.byKey(const Key('spread_setup')), matching: find.byType(Text)).first).data!;
+    expect(setup, contains('18 m wide at 7 km/h'));
+    expect(setup, contains('LAN 28: 200 kg/ha -- 42 kg a minute must come out'));
+  });
+
   testWidgets('Phone: a spray with two chemicals, safety wear and who sprayed', (tester) async {
     tester.view.physicalSize = const Size(1080, 2280);
     tester.view.devicePixelRatio = 2.75;

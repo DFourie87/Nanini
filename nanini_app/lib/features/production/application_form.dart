@@ -254,6 +254,25 @@ class _ApplicationFormState extends State<ApplicationForm> {
                             onChanged: (v) => setState(() => method = v),
                           ),
                         ),
+                        // Broadcast: the spreader from the list.
+                        if (method == 'Broadcast')
+                          SizedBox(
+                            width: 280,
+                            child: DropdownButtonFormField<String>(
+                              key: const Key('app_spreader'),
+                              isExpanded: true,
+                              initialValue: equipment.text.trim().isEmpty ? null : equipment.text.trim(),
+                              decoration: const InputDecoration(labelText: 'Spreader'),
+                              items: [
+                                for (final e in [
+                                  ...kSpreaders,
+                                  if (equipment.text.trim().isNotEmpty && !kSpreaders.contains(equipment.text.trim())) equipment.text.trim(),
+                                ])
+                                  DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis)),
+                              ],
+                              onChanged: (v) => setState(() => equipment.text = v ?? ''),
+                            ),
+                          ),
                         SizedBox(width: 320, child: TextField(controller: target, decoration: const InputDecoration(labelText: 'Why (e.g. top dressing, soil analysis)'))),
                       ]),
                     ],
@@ -271,6 +290,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       ),
                     ..._labelWarnings(draft),
                     if (draft.products.isNotEmpty) _costLine(draft),
+                    if (!spray && method == 'Broadcast' && equipment.text.trim() == kViconRoM) _spreadSetup(draft),
                     if (spray) ...[
                       const SizedBox(height: 12),
                       Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -345,7 +365,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                             onChanged: (v) => setState(() => equipment.text = v ?? ''),
                           ),
                         )
-                      else
+                      else if (method != 'Broadcast')
                         SizedBox(width: 260, child: TextField(controller: equipment, decoration: const InputDecoration(labelText: 'Spreader / equipment'))),
                       SizedBox(width: 300, child: TextField(controller: recommended, decoration: const InputDecoration(labelText: 'Authorised by (full name)'))),
                       if (spray) SizedBox(width: 300, child: TextField(controller: weather, decoration: const InputDecoration(labelText: 'Weather (wind, temperature)'))),
@@ -372,6 +392,32 @@ class _ApplicationFormState extends State<ApplicationForm> {
   }
 
   /// What the products applied cost, in total and per ha.
+  /// The Vicon RO-M's setup for each fertilizer: the rate and what must come
+  /// out per minute at the farm's 18 m and 7 km/h (the catch test).
+  Widget _spreadSetup(AgroApplication a) {
+    final area = a.areaHa ?? 0;
+    final rows = <String>[
+      for (final l in a.products)
+        if (data.productsById[l.productId] case final p?)
+          area > 0
+              ? '${p.isChemical ? p.name : shedName(p.name)}: ${fmtQty(l.quantity / area, 'kg')}/ha -- ${fmtQty(spreadKgPerMin(l.quantity / area), 'kg')} a minute must come out'
+              : '${shedName(p.name)}: fill in the area to work out the rate',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: _Banner(
+        icon: Icons.agriculture_outlined,
+        color: NaniniColors.green,
+        text: [
+          'Vicon RO-M setup: ${fmtQty(kSpreadWidthM, 'm')} wide at ${fmtQty(kSpreadSpeedKmh, 'km/h')}',
+          ...rows,
+          'Check: run the spreader for 1 minute and weigh what came out.',
+        ].join('\n'),
+        key: const Key('spread_setup'),
+      ),
+    );
+  }
+
   Widget _costLine(AgroApplication a) {
     final c = applicationCost(a, data.productsById);
     final area = a.areaHa ?? 0;
@@ -476,7 +522,7 @@ class _Section extends StatelessWidget {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner({required this.icon, required this.color, required this.text});
+  const _Banner({super.key, required this.icon, required this.color, required this.text});
   final IconData icon;
   final Color color;
   final String text;
