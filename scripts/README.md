@@ -368,3 +368,11 @@ card's bank account in Xero (NANINI CREDIT, ABSA Fleet Card). Run
    can stay there; they're skipped.
 2. `py scripts\import_card_statements.py "D:\Kliente\Nanini 121 BK"` (also
    part of `run_import_task.bat`). `--dry-run` only shows what was read.
+
+## chemical_labels_text.py
+
+The text of every chemical label PDF in `C:\Claude\Chemical List` (or a folder
+given) in one small file, `labels_text.txt` in that folder, to send instead of
+the PDFs. Scanned labels (no text) are listed to send as PDFs.
+
+    py scripts\chemical_labels_text.py
