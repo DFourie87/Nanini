@@ -119,7 +119,8 @@ $$;
 -- "Abashield 18 EW 20L", "Acephate 750 SP - 1 Kg" -> "Acephate 750 SP - 1 kg".
 -- Formulation codes (SC, EW, WG ...), words with digits ("484SL") and names
 -- already in mixed case ("AbaShield") stay; the pack size at the end is
--- written L, kg, g or ml.
+-- written L, kg, g or ml ("ALVURAN 100G": no other number, so 100G is its
+-- name, not a pack size).
 create or replace function agro_nice_name(p_name text)
 returns text language plpgsql immutable as $$
 declare
@@ -142,7 +143,7 @@ begin
     t := toks[i];
     if t ~ '^[\s-]+$' then
       out := out || t;
-    elsif i = last_w and t ~* '^\d+([.,]\d+)?(ml|ltr|lt|l|kg|g)$' then
+    elsif i = last_w and t ~* '^\d+([.,]\d+)?(ml|ltr|lt|l|kg|g)$' and array_to_string(toks[1:i-1], '') ~ '\d' then
       unit_fix := substring(t from '(?i)(ml|ltr|lt|l|kg|g)$');
       out := out || substring(t from '^\d+(?:[.,]\d+)?')
                  || case lower(unit_fix) when 'kg' then 'kg' when 'g' then 'g' when 'ml' then 'ml' else upper(unit_fix) end;
@@ -160,8 +161,62 @@ begin
 end
 $$;
 
--- Adds the line's item when it isn't a product yet (same name, any case),
--- a chemical's name with capital first letters (agro_nice_name),
+-- A chemical's name without its pack size (the last one, e.g. "ACE 750 SP
+-- 750G" -> "ACE 750 SP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA"):
+-- the packaging doesn't matter, its sizes are one product. "ALVURAN 100G"
+-- keeps its 100G (granules, not grams: no other number in the name).
+create or replace function agro_strip_pack(p_name text)
+returns text language plpgsql immutable as $$
+declare
+  m text[];
+  head text;
+begin
+  m := regexp_match(coalesce(p_name, ''), '^(|.*[^0-9.,])(\d+(?:[.,]\d+)?)\s*(ml|ltr|lt|l|kg|g)(?![a-z])(.*)$', 'i');
+  if m is null then return p_name; end if;
+  head := rtrim(m[1], ' -');
+  if head = '' or (upper(m[3]) = 'G' and head !~ '\d') then return p_name; end if;
+  return head || m[4];
+end
+$$;
+
+-- A chemical's name in the hub: no pack size, capital first letters.
+create or replace function agro_chem_name(p_name text)
+returns text language sql immutable as $$
+  select agro_nice_name(agro_strip_pack(p_name));
+$$;
+
+-- Makes an invoice item a product when it isn't one yet. A chemical goes
+-- on the one of the same name without its pack size (its invoice name kept
+-- with it, for the price), or is added under that name.
+create or replace function agro_add_item(p_kind text, p_name text, p_supplier text)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  v_base text;
+  v_id uuid;
+begin
+  if exists (select 1 from agro_products p where p.kind = p_kind and agro_named(p, p_name)) then
+    return;
+  end if;
+  if p_kind <> 'chemical' then
+    insert into agro_products (kind, name, unit, supplier, in_shed)
+    values (p_kind, p_name, agro_item_unit(p_kind, p_name), p_supplier, agro_supplier_in_shed(p_supplier));
+    return;
+  end if;
+  v_base := agro_chem_name(p_name);
+  select p.id into v_id from agro_products p
+   where p.kind = 'chemical' and lower(p.name) = lower(v_base) and p.unit = agro_item_unit(p_kind, p_name)
+   order by p.created_at limit 1;
+  if v_id is not null then
+    update agro_products set other_names = array_append(other_names, p_name) where id = v_id;
+  else
+    insert into agro_products (kind, name, unit, supplier, in_shed, other_names)
+    values ('chemical', v_base, agro_item_unit(p_kind, p_name), p_supplier, agro_supplier_in_shed(p_supplier),
+            case when lower(v_base) = lower(p_name) then '{}'::text[] else array[p_name] end);
+  end if;
+end
+$$;
+
+-- Adds the line's item when it isn't a product yet (agro_add_item),
 -- and its price from this invoice when it is the latest one.
 create or replace function agro_products_from_invoice_line()
 returns trigger language plpgsql security definer set search_path = public
@@ -179,10 +234,7 @@ begin
   if v_kind is null or v_name is null then
     return new;
   end if;
-  insert into agro_products (kind, name, unit, supplier, in_shed)
-  select v_kind, case when v_kind = 'chemical' then agro_nice_name(v_name) else v_name end,
-         agro_item_unit(v_kind, v_name), v_supplier, agro_supplier_in_shed(v_supplier)
-   where not exists (select 1 from agro_products p where p.kind = v_kind and agro_named(p, v_name));
+  perform agro_add_item(v_kind, v_name, v_supplier);
   update agro_products p
      set price = x.price, price_date = x.doc_date, price_source = x.source
     from (select agro_line_price(v_supplier, v_name, p2.unit, new.quantity, new.excl_amount) as price, d.doc_date,
@@ -209,9 +261,7 @@ create trigger agro_products_from_invoice_line
   for each row execute function agro_products_from_invoice_line();
 
 -- The items on the invoices already in.
-insert into agro_products (kind, name, unit, supplier, in_shed)
-select x.kind, case when x.kind = 'chemical' then agro_nice_name(x.name) else x.name end,
-       agro_item_unit(x.kind, x.name), x.supplier, agro_supplier_in_shed(x.supplier)
+select agro_add_item(x.kind, x.name, x.supplier)
   from (
     select distinct on (agro_kind_for_supplier(s.name), lower(agro_item_name(l.description)))
            agro_kind_for_supplier(s.name) as kind, agro_item_name(l.description) as name, s.name as supplier
@@ -222,7 +272,7 @@ select x.kind, case when x.kind = 'chemical' then agro_nice_name(x.name) else x.
        and agro_item_name(l.description) is not null
      order by agro_kind_for_supplier(s.name), lower(agro_item_name(l.description)), d.doc_date desc
   ) x
- where not exists (select 1 from agro_products p where p.kind = x.kind and agro_named(p, x.name));
+ order by x.name;
 
 -- Their prices from the latest invoice each is on.
 update agro_products p
