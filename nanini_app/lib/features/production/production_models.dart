@@ -195,6 +195,8 @@ class AgroProduct {
     this.registrationNo,
     this.manufacturer,
     this.manufacturerColumn = false,
+    this.chemType,
+    this.chemTypeColumn = false,
     this.unit = 'L',
     this.phiDays,
     this.phiByCrop = const {},
@@ -238,6 +240,18 @@ class AgroProduct {
   /// The database has the manufacturer column (docs/sql/
   /// production_manufacturer.sql run): it is saved even when emptied.
   final bool manufacturerColumn;
+
+  /// Chemical: fungicide, insecticide, herbicide, foliar (fertilizer) or
+  /// other ([kChemTypes]); null: not set yet. The chemical shed groups by it.
+  final String? chemType;
+
+  /// The database has the chem_type column (docs/sql/production_chem_type.sql
+  /// run): it is saved even when emptied.
+  final bool chemTypeColumn;
+
+  /// Its group in the chemical shed: [chemType], a chemical with elements
+  /// and no type a foliar fertilizer, else null (not set).
+  String? get shedGroup => chemType ?? (isFoliarFeed ? 'foliar' : null);
 
   /// Pre-harvest interval (withholding period), days -- for a crop not in
   /// [phiByCrop].
@@ -358,6 +372,8 @@ class AgroProduct {
         registrationNo: j['registration_no'] as String?,
         manufacturer: j['manufacturer'] as String?,
         manufacturerColumn: j.containsKey('manufacturer'),
+        chemType: j['chem_type'] as String?,
+        chemTypeColumn: j.containsKey('chem_type'),
         unit: j['unit'] as String? ?? 'L',
         phiDays: (j['phi_days'] as num?)?.toInt(),
         phiByCrop: {
@@ -394,6 +410,7 @@ class AgroProduct {
         'active_ingredient': activeIngredient,
         'registration_no': registrationNo,
         if (manufacturerColumn || (manufacturer ?? '').isNotEmpty) 'manufacturer': manufacturer,
+        if (chemTypeColumn || chemType != null) 'chem_type': chemType,
         'unit': unit,
         'phi_days': phiDays,
         // docs/sql/production_phi_by_crop.sql: until it's run, not sent.
@@ -1068,6 +1085,15 @@ List<StockLine> stockCard(String farmId, String productId, List<StockMove> moves
   }
   return out;
 }
+
+/// A chemical's types, in the chemical shed's order, with their group titles.
+const kChemTypes = {
+  'fungicide': 'Fungicides',
+  'insecticide': 'Insecticides',
+  'herbicide': 'Herbicides',
+  'foliar': 'Foliar fertilizers',
+  'other': 'Other',
+};
 
 final _packSize = RegExp(r'\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false);
 

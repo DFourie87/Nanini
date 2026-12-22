@@ -497,23 +497,57 @@ void main() {
     expect(find.text('GATSKOP 20L'), findsNothing);
   });
 
-  testWidgets('Chemical shed: the chemicals, then the foliar fertilizers', (tester) async {
-    final foliar = AgroProduct(id: 'ff', kind: 'chemical', name: 'Testfeed', unit: 'L', kPct: 5.67, elements: const {'Ca': 3.33});
-    final products = [..._products, foliar];
+  testWidgets('Chemical shed: grouped by type -- fungicides, insecticides, herbicides, foliar fertilizers, other, not set', (tester) async {
+    final products = [
+      AgroProduct(id: 't1', kind: 'chemical', name: 'Testkill', chemType: 'insecticide'),
+      AgroProduct(id: 't2', kind: 'chemical', name: 'Testfung', chemType: 'fungicide'),
+      AgroProduct(id: 't3', kind: 'chemical', name: 'Testweed', chemType: 'herbicide'),
+      AgroProduct(id: 't4', kind: 'chemical', name: 'Testfeed', kPct: 5.67, elements: const {'Ca': 3.33}), // elements, no type: foliar
+      AgroProduct(id: 't5', kind: 'chemical', name: 'Testkelp', chemType: 'foliar'),
+      AgroProduct(id: 't6', kind: 'chemical', name: 'Testwet', chemType: 'other'),
+      AgroProduct(id: 't7', kind: 'chemical', name: 'Testnew'),
+    ];
+    expect(products[3].shedGroup, 'foliar');
+    expect(products[6].shedGroup, isNull);
     final data = ProductionData(listen: false)
       ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: products, moves: const [], applications: const []);
     await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
-    final chems = find.byKey(const Key('shed_group_Chemicals'));
-    final feeds = find.byKey(const Key('shed_group_Foliar fertilizers'));
-    expect(chems, findsOneWidget);
-    expect(feeds, findsOneWidget);
-    expect(find.text('Foliar fertilizers (1)'), findsOneWidget);
-    final feedTop = tester.getTopLeft(feeds).dy;
-    expect(tester.getTopLeft(chems).dy, lessThan(feedTop));
-    expect(tester.getTopLeft(find.text('Testfeed')).dy, greaterThan(feedTop));
-    for (final p in _products.where((p) => p.isChemical && p.active && p.inShed)) {
-      expect(tester.getTopLeft(find.text(shedName(p.name)).first).dy, lessThan(feedTop));
+    tester.view.physicalSize = const Size(1400, 6000); // every group on screen
+    await tester.pumpAndSettle();
+    double y(Finder f) => tester.getTopLeft(f).dy;
+    final heads = [for (final t in ['fungicide', 'insecticide', 'herbicide', 'foliar', 'other', 'none']) find.byKey(Key('shed_group_$t'))];
+    for (final h in heads) {
+      expect(h, findsOneWidget);
     }
+    for (var i = 1; i < heads.length; i++) {
+      expect(y(heads[i - 1]), lessThan(y(heads[i])));
+    }
+    expect(find.text('Foliar fertilizers (2)'), findsOneWidget);
+    expect(find.text('Type not set (1)'), findsOneWidget);
+    for (final (name, i) in [('Testfung', 0), ('Testkill', 1), ('Testweed', 2), ('Testfeed', 3), ('Testkelp', 3), ('Testwet', 4), ('Testnew', 5)]) {
+      expect(y(find.text(name)), greaterThan(y(heads[i])), reason: name);
+      if (i + 1 < heads.length) expect(y(find.text(name)), lessThan(y(heads[i + 1])), reason: name);
+    }
+  });
+
+  test('A chemical\'s type: read, and saved once the database has it', () {
+    final p = AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'Testfung 250 SC', 'chem_type': 'fungicide'});
+    expect(p.chemType, 'fungicide');
+    expect(p.chemTypeColumn, isTrue);
+    expect(p.toRow()['chem_type'], 'fungicide');
+    final old = AgroProduct.fromJson({'id': 'y', 'kind': 'chemical', 'name': 'Testold'});
+    expect(old.toRow().containsKey('chem_type'), isFalse); // the column isn't there yet
+    final cleared = AgroProduct.fromJson({'id': 'z', 'kind': 'chemical', 'name': 'Testz', 'chem_type': null});
+    expect(cleared.toRow().containsKey('chem_type'), isTrue);
+  });
+
+  testWidgets('Chemical form: has the type', (tester) async {
+    final data = _data();
+    await pumpHub(tester, Builder(builder: (context) => TextButton(onPressed: () => showProductForm(context, data, kind: 'chemical', existing: _products.firstWhere((p) => p.isChemical)), child: const Text('go'))));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('product_chem_type')), findsOneWidget);
+    expect(find.text('Not set'), findsOneWidget);
   });
 
   testWidgets('Spray form: the safety wear is needed; the label check warns for a crop not on it', (tester) async {

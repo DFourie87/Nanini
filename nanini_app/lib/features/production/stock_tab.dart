@@ -113,15 +113,19 @@ class _StockTabState extends State<StockTab> {
             child: Text('No ${kind == 'chemical' ? 'chemicals' : 'fertilizers'} yet: add them under ${kind == 'chemical' ? 'Chemicals' : 'Fertilizers'}, then capture what was received.',
                 style: const TextStyle(color: NaniniColors.muted)),
           ),
-        // The chemical shed: the chemicals, then the foliar fertilizers.
-        for (final (title, group) in kind == 'chemical'
-            ? [('Chemicals', rows.where((r) => !r.product.isFoliarFeed).toList()), ('Foliar fertilizers', rows.where((r) => r.product.isFoliarFeed).toList())]
-            : [('', rows)])
+        // The chemical shed by type: fungicides, insecticides, herbicides,
+        // foliar fertilizers, other, then those without a type yet.
+        for (final (type, title, group) in kind == 'chemical'
+            ? [
+                for (final t in [...kChemTypes.keys, null])
+                  (t, t == null ? 'Type not set' : kChemTypes[t]!, rows.where((r) => r.product.shedGroup == t).toList()),
+              ]
+            : [(null, '', rows)])
           if (group.isNotEmpty) ...[
             if (title.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8, bottom: 8),
-                child: Text('$title (${group.length})', key: Key('shed_group_$title'), style: Theme.of(context).textTheme.titleMedium),
+                child: Text('$title (${group.length})', key: Key('shed_group_${type ?? 'none'}'), style: Theme.of(context).textTheme.titleMedium),
               ),
             Wrap(spacing: 12, runSpacing: 12, children: [
               for (final r in group)
@@ -614,6 +618,7 @@ class _ProductFormState extends State<_ProductForm> {
   late bool? organic = widget.existing?.organic;
   late final price = TextEditingController(text: widget.existing?.price == null ? '' : widget.existing!.price!.toStringAsFixed(2));
   late bool foliar = widget.existing?.isFoliarFeed ?? false;
+  late String? chemType = widget.existing?.chemType;
   late bool inShed = widget.existing?.inShed ?? true;
   late final other = {for (final e in AgroProduct.otherElements) e: TextEditingController(text: _pct(widget.existing?.elements[e]))};
   static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
@@ -632,6 +637,22 @@ class _ProductFormState extends State<_ProductForm> {
               const SizedBox(height: 12),
               if (chem) ...[
                 TextField(key: const Key('product_manufacturer'), controller: maker, decoration: const InputDecoration(labelText: 'Manufacturer (e.g. Syngenta, Villa, Adama)')),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const Key('product_chem_type'),
+                  isExpanded: true,
+                  initialValue: chemType,
+                  decoration: const InputDecoration(labelText: 'Type (its group in the chemical shed)'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Not set')),
+                    for (final e in kChemTypes.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.key == 'other' ? 'Other (adjuvant, growth regulator, rat bait)' : e.value.substring(0, e.value.length - 1), overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    chemType = v;
+                    if (v == 'foliar') foliar = true;
+                  }),
+                ),
                 const SizedBox(height: 12),
                 TextField(controller: ingredient, decoration: const InputDecoration(labelText: 'Active ingredient(s) / beneficial organism')),
                 const SizedBox(height: 12),
@@ -782,6 +803,8 @@ class _ProductFormState extends State<_ProductForm> {
                         activeIngredient: chem ? t(ingredient) : null,
                         manufacturer: chem ? t(maker) : widget.existing?.manufacturer,
                         manufacturerColumn: widget.existing?.manufacturerColumn ?? false,
+                        chemType: chem ? chemType : null,
+                        chemTypeColumn: widget.existing?.chemTypeColumn ?? false,
                         registrationNo: t(reg),
                         unit: unit,
                         phiDays: chem ? int.tryParse(phi.text.trim()) : null,
