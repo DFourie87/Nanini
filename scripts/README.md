@@ -376,3 +376,13 @@ given) in one small file, `labels_text.txt` in that folder, to send instead of
 the PDFs. Scanned labels (no text) are listed to send as PDFs.
 
     py scripts\chemical_labels_text.py
+
+## upload_chemical_labels.py
+
+Puts each label PDF in `C:\Claude\Chemical List` on its chemicals in the hub
+(every pack size), so tapping the chemical in the shed opens the label.
+Supplier-code names ending in -ZA are left out; a chemical that has a label
+keeps it unless `--replace`. Needs `docs/sql/production_labels.sql` run first.
+
+    py scripts\upload_chemical_labels.py --dry-run
+    py scripts\upload_chemical_labels.py
