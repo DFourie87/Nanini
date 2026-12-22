@@ -178,7 +178,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _Section('Where and when', [
-                    Wrap(spacing: 12, runSpacing: 12, children: [
+                    _OnePerLine([
                       SizedBox(
                         width: 260,
                         child: DropdownButtonFormField<String>(
@@ -206,7 +206,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       SizedBox(width: 130, child: TextField(controller: area, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Area (ha)'), onChanged: (_) => setState(() {}))),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.event),
-                        label: Text(fmtDateDisplay(date)),
+                        label: Text('${spray ? 'Sprayed' : 'Applied'} on ${fmtDateDisplay(date)}'),
                         onPressed: () async {
                           final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
                           if (d != null) setState(() => date = toDateStr(d));
@@ -237,13 +237,13 @@ class _ApplicationFormState extends State<ApplicationForm> {
                     ),
                     if (spray) ...[
                       const SizedBox(height: 8),
-                      Wrap(spacing: 12, runSpacing: 12, children: [
+                      _OnePerLine([
                         SizedBox(width: 320, child: TextField(controller: target, decoration: const InputDecoration(labelText: 'Justification / reason (pest, disease, weed)', hintText: 'e.g. Early blight'))),
                         SizedBox(width: 160, child: TextField(controller: water, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Water (L)'), onChanged: (_) => setState(() {}))),
                       ]),
                     ] else ...[
                       const SizedBox(height: 8),
-                      Wrap(spacing: 12, runSpacing: 12, children: [
+                      _OnePerLine([
                         SizedBox(
                           width: 280,
                           child: DropdownButtonFormField<String>(
@@ -324,7 +324,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       ]),
                       const SizedBox(height: 12),
                     ],
-                    Wrap(spacing: 12, runSpacing: 12, children: [
+                    _OnePerLine([
                       SizedBox(
                         width: 300,
                         child: Autocomplete<String>(
@@ -461,14 +461,10 @@ class _ApplicationFormState extends State<ApplicationForm> {
     final per100 = p == null || q == null || !spray ? null : applicationRate(q, p.unit, waterL: parseNum(water.text), perWater: true);
     final stock = p == null || !p.inShed ? null : _bookStock(p.id);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: 300,
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _OnePerLine([
+        Row(children: [
+          Expanded(
             child: DropdownButtonFormField<String>(
               isExpanded: true,
               key: Key('app_product_$i'),
@@ -478,6 +474,8 @@ class _ApplicationFormState extends State<ApplicationForm> {
               onChanged: (v) => setState(() => l.productId = v),
             ),
           ),
+          if (lines.length > 1) IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => lines.removeAt(i))),
+        ]),
           SizedBox(
             width: 140,
             child: TextField(
@@ -488,18 +486,30 @@ class _ApplicationFormState extends State<ApplicationForm> {
               onChanged: (_) => setState(() {}),
             ),
           ),
-          if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
-          if (p != null && q != null && q > 0)
-            Text(p.price == null ? 'No price yet' : fmtRCents(q * p.price!),
-                style: TextStyle(fontWeight: FontWeight.w700, color: p.price == null ? NaniniColors.muted : NaniniColors.ink)),
-          if (stock != null)
-            Text('In the shed: ${fmtQty(stock, p!.unit)}',
-                style: TextStyle(color: q != null && q > stock ? NaniniColors.red : NaniniColors.muted, fontWeight: q != null && q > stock ? FontWeight.w700 : null)),
-          if (lines.length > 1) IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => lines.removeAt(i))),
-        ],
-      ),
+          // Its rate, cost and stock (figures, not fields).
+          if (rate != null || (p != null && q != null && q > 0) || stock != null)
+            Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
+              if (p != null && q != null && q > 0)
+                Text(p.price == null ? 'No price yet' : fmtRCents(q * p.price!),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: p.price == null ? NaniniColors.muted : NaniniColors.ink)),
+              if (stock != null)
+                Text('In the shed: ${fmtQty(stock, p!.unit)}',
+                    style: TextStyle(color: q != null && q > stock ? NaniniColors.red : NaniniColors.muted, fontWeight: q != null && q > stock ? FontWeight.w700 : null)),
+            ]),
+      ]),
     );
   }
+}
+
+/// One field to a line, the full width, 12 apart.
+class _OnePerLine extends StatelessWidget {
+  const _OnePerLine(this.children);
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, c) in children.indexed) ...[if (i > 0) const SizedBox(height: 12), c],
+      ]);
 }
 
 class _Section extends StatelessWidget {
