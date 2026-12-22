@@ -121,3 +121,18 @@ class ProductionData extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Limpopodraai's pivots broadcast with the Vicon RO-M: per fertilizer of
+/// [a], the loads for each half (null loads: no bag size in its name).
+/// Null when it doesn't apply.
+List<(AgroProduct, PivotLoads?)>? pivotPlan(ProductionData data, AgroApplication a) {
+  if (a.kind != 'fertilizer' || a.method != 'Broadcast' || a.equipment != kViconRoM) return null;
+  final farm = data.farms.where((f) => f.id == a.farmId).firstOrNull;
+  if (!(farm?.name ?? '').toLowerCase().contains('limpopodraai')) return null;
+  final block = data.block(a.blockId);
+  if (block == null || !isPivot(block)) return null;
+  return [
+    for (final l in a.products)
+      if (data.productsById[l.productId] case final p?) (p, pivotLoads(l.quantity, p.bagKg)),
+  ];
+}

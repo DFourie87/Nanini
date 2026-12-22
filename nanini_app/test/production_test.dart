@@ -622,6 +622,53 @@ void main() {
   });
 
   instructionTests();
+  pivotTests();
+}
+
+void pivotTests() {
+  test('Pivot loads: full bags, half each side, no load over 950 kg', () {
+    final a = pivotLoads(2480, 50)!; // 1 240 kg a half -> 25 bags
+    expect((a.bagsPerHalf, a.totalBags, a.totalKg), (25, 50, 2500.0));
+    expect(a.loads, [13, 12]);
+    expect(a.loadsText, '2 loads: 13 + 12 bags');
+    final b = pivotLoads(6000, 50)!; // 60 bags a half, 19 bags (950 kg) the most a load
+    expect(b.loads, [15, 15, 15, 15]);
+    expect(pivotLoads(1900, 50)!.loads, [19]); // 950 kg: one load
+    expect(pivotLoads(1000, 40)!.loads, [13]); // 12.5 -> 13 bags, 520 kg
+    expect(pivotLoads(500, null), isNull);
+    for (final l in [a, b]) {
+      expect(l.loads.every((n) => n * l.bagKg <= kViconMaxKg), isTrue);
+    }
+  });
+
+  testWidgets('Limpopodraai pivot, broadcast with the Vicon RO-M: the circle in two halves', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final pivot = ProductionBlock(id: 'pv', farmId: 'lp', name: 'Pivot 1', kind: 'field', areaHa: 12.4, boundary: circlePoints(const LatLng(-23.35, 27.57), 200));
+    expect(isPivot(pivot), isTrue);
+    expect(isPivot(_blocks.first), isFalse);
+    final data = ProductionData(listen: false)
+      ..set(
+        farms: [Farm(id: 'lp', name: 'Limpopodraai')],
+        blocks: [pivot],
+        plantings: const [],
+        products: [AgroProduct(id: 'lan', kind: 'fertilizer', name: 'LAN 28 50KG', unit: 'kg', nPct: 28)],
+      );
+    final i = AgroInstruction(id: 'i1', kind: 'fertilizer', farmId: 'lp', blockId: 'pv', plannedOn: '2026-12-23', areaHa: 12.4, method: 'Broadcast', equipment: kViconRoM, products: [AppProduct(productId: 'lan', quantity: 2480)]);
+    expect(pivotPlan(data, i.toDraft())!.single.$2!.loads, [13, 12]);
+    // Not on Limpopodraai, or not the Vicon RO-M: no sketch.
+    expect(pivotPlan(ProductionData(listen: false)..set(farms: [Farm(id: 'lp', name: 'Haaskraal')], blocks: [pivot], products: data.products), i.toDraft()), isNull);
+    expect(pivotPlan(data, AgroInstruction(id: 'x', kind: 'fertilizer', farmId: 'lp', blockId: 'pv', plannedOn: '2026-12-23', method: 'Broadcast', equipment: 'Other spreader').toDraft()), isNull);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'fertilizer', farmId: 'lp', blockId: 'pv', instruction: i, asInstruction: true)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pivot_sketch_lan')), findsOneWidget);
+    expect(find.text('Load 1: 13 bags'), findsNWidgets(2));
+    expect(find.text('Load 2: 12 bags'), findsNWidgets(2));
+    expect(find.textContaining('25 bags a half, 50 bags in all (2500 kg)'), findsOneWidget);
+    final pdf = await (await buildInstructionPdf(data: data, instruction: i, farmName: 'Limpopodraai')).save();
+    expect(_pages(pdf), 1);
+  });
 }
 
 void instructionTests() {

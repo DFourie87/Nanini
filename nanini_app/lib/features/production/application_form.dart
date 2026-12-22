@@ -7,6 +7,7 @@ import '../../core/widgets/nanini_app_bar.dart';
 import '../../theme/nanini_theme.dart';
 import 'production_data.dart';
 import 'production_models.dart';
+import 'pivot_sketch.dart';
 
 /// Records a spray or fertilizer application (new, or [existing] to change)
 /// with everything GLOBALG.A.P. asks for. Returns true when saved.
@@ -445,18 +446,24 @@ class _ApplicationFormState extends State<ApplicationForm> {
               ? '${p.isChemical ? p.name : shedName(p.name)}: ${fmtQty(l.quantity / area, 'kg')}/ha -- ${fmtQty(spreadKgPerMin(l.quantity / area), 'kg')} a minute must come out'
               : '${shedName(p.name)}: fill in the area to work out the rate',
     ];
+    final pivot = pivotPlan(data, a);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: _Banner(
-        icon: Icons.agriculture_outlined,
-        color: NaniniColors.green,
-        text: [
-          'Vicon RO-M setup: ${fmtQty(kSpreadWidthM, 'm')} wide at ${fmtQty(kSpreadSpeedKmh, 'km/h')}',
-          ...rows,
-          'Check: run the spreader for 1 minute and weigh what came out.',
-        ].join('\n'),
-        key: const Key('spread_setup'),
-      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _Banner(
+          icon: Icons.agriculture_outlined,
+          color: NaniniColors.green,
+          text: [
+            'Vicon RO-M setup: ${fmtQty(kSpreadWidthM, 'm')} wide at ${fmtQty(kSpreadSpeedKmh, 'km/h')}',
+            ...rows,
+            'Check: run the spreader for 1 minute and weigh what came out.',
+          ].join('\n'),
+          key: const Key('spread_setup'),
+        ),
+        // A pivot on Limpopodraai: the loads per half.
+        if (pivot != null)
+          for (final (p, loads) in pivot) Padding(padding: const EdgeInsets.only(top: 12), child: PivotSketch(product: p, loads: loads)),
+      ]),
     );
   }
 

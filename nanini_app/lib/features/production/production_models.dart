@@ -521,6 +521,54 @@ List<LatLng> circlePoints(LatLng centre, double radiusM, {int n = 72}) {
   ];
 }
 
+/// A block drawn as a circle on the map (a pivot): its outline points all
+/// the same distance from the middle.
+bool isPivot(ProductionBlock b) {
+  final pts = b.boundary;
+  if (pts.length < 24) return false;
+  final lat = pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length;
+  final lng = pts.map((p) => p.longitude).reduce((a, b) => a + b) / pts.length;
+  final k = math.cos(lat * math.pi / 180);
+  final d = [for (final p in pts) math.sqrt(math.pow(p.latitude - lat, 2) + math.pow((p.longitude - lng) * k, 2))];
+  final mean = d.reduce((a, b) => a + b) / d.length;
+  return mean > 0 && d.every((x) => (x - mean).abs() <= mean * 0.02);
+}
+
+/// The most the Vicon RO-M spreader takes in one load (900 - 950 kg).
+const kViconMaxKg = 950.0;
+
+/// A pivot spread in two halves with the Vicon RO-M: each half gets the
+/// same number of full bags, in loads of at most [kViconMaxKg].
+class PivotLoads {
+  const PivotLoads({required this.bagKg, required this.bagsPerHalf, required this.loads});
+  final double bagKg;
+  final int bagsPerHalf;
+
+  /// The bags in each load of a half (e.g. [13, 12]).
+  final List<int> loads;
+
+  int get totalBags => bagsPerHalf * 2;
+  double get totalKg => totalBags * bagKg;
+  double get kgPerHalf => bagsPerHalf * bagKg;
+
+  /// "2 loads: 13 + 12 bags".
+  String get loadsText => '${loads.length} ${loads.length == 1 ? 'load' : 'loads'}: ${loads.join(' + ')} ${loads.length == 1 && loads.single == 1 ? 'bag' : 'bags'}';
+}
+
+/// [totalKg] for the whole pivot in [bagKg] bags: half each side in full
+/// bags (rounded), as few loads as fit [maxKg], the bags shared evenly.
+/// Null when it can't be worked out (no kg or no bag size, or one bag is
+/// heavier than a load).
+PivotLoads? pivotLoads(double totalKg, double? bagKg, {double maxKg = kViconMaxKg}) {
+  if (bagKg == null || bagKg <= 0 || totalKg <= 0 || bagKg > maxKg) return null;
+  final half = math.max(1, (totalKg / 2 / bagKg).round());
+  final perLoad = (maxKg / bagKg).floor();
+  final n = (half / perLoad).ceil();
+  final base = half ~/ n;
+  final extra = half % n;
+  return PivotLoads(bagKg: bagKg, bagsPerHalf: half, loads: [for (var i = 0; i < n; i++) base + (i < extra ? 1 : 0)]);
+}
+
 /// Only Doornbult is GLOBALG.A.P. registered: only its records and prints
 /// refer to GLOBALG.A.P.
 bool isGlobalGapFarm(String? farmName) => (farmName ?? '').toLowerCase().contains('doornbult');

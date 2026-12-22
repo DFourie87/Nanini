@@ -75,6 +75,45 @@ pw.Widget _fill(String label) => pw.Expanded(
       ]),
     );
 
+/// The pivot cut in half: each half's loads and the full bags in each.
+pw.Widget _pivot(AgroProduct p, PivotLoads? l) {
+  final name = shedName(p.name);
+  if (l == null) return _t('$name: no bag size in its name (e.g. 50KG) -- the bags per load can\'t be worked out.', bold: true, color: _rustDark);
+  pw.Widget half(String title) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+        child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+          _t(title, size: 9, bold: true, color: _rustDark),
+          pw.SizedBox(height: 3),
+          _t('${l.loads.length} ${l.loads.length == 1 ? 'load' : 'loads'}', size: 12, bold: true),
+          for (final (i, b) in l.loads.indexed) _t('Load ${i + 1}: $b bags', size: 9),
+          _t(fmtQty(l.kgPerHalf, 'kg'), size: 8, color: _muted),
+        ]),
+      );
+  return pw.Padding(
+    padding: const pw.EdgeInsets.only(top: 8),
+    child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+      pw.Container(
+        width: 140,
+        height: 140,
+        decoration: pw.BoxDecoration(shape: pw.BoxShape.circle, border: pw.Border.all(color: _rust, width: 1.5)),
+        child: pw.Row(children: [
+          pw.Expanded(child: half('HALF 1')),
+          pw.Container(width: 1.5, color: _rust),
+          pw.Expanded(child: half('HALF 2')),
+        ]),
+      ),
+      pw.SizedBox(width: 16),
+      pw.Expanded(
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          _t(name, size: 11, bold: true),
+          _t('${fmtQty(l.bagKg, 'kg')} bags: ${l.bagsPerHalf} bags a half, ${l.totalBags} bags in all (${fmtQty(l.totalKg, 'kg')}).'),
+          _t('A load: at most ${fmtQty(kViconMaxKg, 'kg')}. Full bags only.', size: 9, color: _muted),
+        ]),
+      ),
+    ]),
+  );
+}
+
 /// The instruction to take to the field: where and when, what and how much,
 /// how, who; room to write what was used, then marked completed on the phone.
 Future<pw.Document> buildInstructionPdf({required ProductionData data, required AgroInstruction instruction, required String farmName}) async {
@@ -90,6 +129,7 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
   final rei = spray ? reEntryHours(a, products) : null;
   final area = i.areaHa ?? 0;
   final setup = !spray && i.method == 'Broadcast' && i.equipment == kViconRoM && area > 0;
+  final pivot = pivotPlan(data, a);
   final n = DateTime.now();
   final printed = '${fmtDateDisplay(toDateStr(n))} ${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
 
@@ -187,6 +227,7 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
             ]),
           ),
       ]),
+      if (pivot != null) _section('Pivot: spread in two halves', [for (final (p, l) in pivot) _pivot(p, l)]),
       if (spray && (harvest != null || (rei ?? 0) > 0))
         _section('Safety', [
           if (harvest != null) _t('No harvest before ${fmtDateDisplay(harvest)} (if sprayed on ${fmtDateDisplay(i.plannedOn)}).', bold: true),
