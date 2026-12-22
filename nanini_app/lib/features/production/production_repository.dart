@@ -1,3 +1,8 @@
+import 'dart:typed_data';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
 import '../../core/live_rows.dart';
 import '../../core/supabase_client.dart';
 import '../capture/capture_models.dart';
@@ -42,6 +47,30 @@ class ProductionRepository {
 
   Future<void> saveProduct(AgroProduct p) =>
       p.id.isEmpty ? sb.from('agro_products').insert(p.toRow()) : sb.from('agro_products').update(p.toRow()).eq('id', p.id);
+
+  /// The chemicals' labels (docs/sql/production_labels.sql).
+  static const labelBucket = 'agro-labels';
+
+  /// Uploads [pdf] as [p]'s label (replacing the one it had).
+  Future<void> uploadLabel(AgroProduct p, Uint8List pdf, String fileName) async {
+    final path = '${p.id}/${const Uuid().v4()}.pdf';
+    await sb.storage.from(labelBucket).uploadBinary(path, pdf, fileOptions: const FileOptions(contentType: 'application/pdf'));
+    try {
+      await sb.from('agro_products').update({'label_path': path, 'label_name': fileName}).eq('id', p.id);
+    } catch (_) {
+      await sb.storage.from(labelBucket).remove([path]);
+      rethrow;
+    }
+    if (p.hasLabel) {
+      try {
+        await sb.storage.from(labelBucket).remove([p.labelPath!]);
+      } catch (_) {
+        // The old file stays behind: harmless.
+      }
+    }
+  }
+
+  Future<Uint8List> downloadLabel(String path) => sb.storage.from(labelBucket).download(path);
 
   Future<void> saveMove(StockMove m) =>
       m.id.isEmpty ? sb.from('agro_stock_moves').insert(m.toRow()) : sb.from('agro_stock_moves').update(m.toRow()).eq('id', m.id);

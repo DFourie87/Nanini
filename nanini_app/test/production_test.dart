@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +80,16 @@ AgroApplication _fert(String id, String date, List<(String, double)> lines) => A
       recommendedBy: 'T. Adviser',
       products: [for (final (p, q) in lines) AppProduct(applicationId: id, productId: p, quantity: q)],
     );
+
+/// Hands out a made-up label PDF.
+class _LabelRepo extends ProductionRepository {
+  final downloaded = <String>[];
+  @override
+  Future<Uint8List> downloadLabel(String path) async {
+    downloaded.add(path);
+    return Uint8List.fromList(List.filled(10, 0));
+  }
+}
 
 int _pages(List<int> bytes) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(bytes)).length;
 
@@ -350,6 +361,71 @@ void main() {
     await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
     expect(find.text('Testacide 500 SC'), findsOneWidget);
     expect(find.textContaining('7 L'), findsWidgets);
+  });
+
+  test('Fertilizer bags: the bag size from the name, the stock in bags', () {
+    AgroProduct f(String name, {String kind = 'fertilizer', String unit = 'kg'}) => AgroProduct(id: 'x', kind: kind, name: name, unit: unit);
+    expect(f('MG SULPHATE 25KG Specialities').bagKg, 25);
+    expect(f('2:3:4(30)+0,50%Zn 50KG Granulars').bagKg, 50);
+    expect(f('LAN 28').bagKg, isNull);
+    expect(f('Bacstim 100 20Lit Specialities', unit: 'L').bagKg, isNull);
+    expect(f('KICKBACK 700 WP 5KG', kind: 'chemical').bagKg, isNull);
+    expect(fmtBags(2500, 50), '50 bags');
+    expect(fmtBags(1237.5, 50), '24 bags + 37.5 kg');
+    expect(fmtBags(25, 25), '1 bag');
+    expect(fmtBags(-50, 50), '-1 bag');
+  });
+
+  testWidgets('Fertilizer shed: the book stock in bags as well', (tester) async {
+    final bagged = AgroProduct(id: 'fz3', kind: 'fertilizer', name: 'OMNICAL 25KG Specialities', unit: 'kg');
+    final data = ProductionData(listen: false)
+      ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: [..._products, bagged],
+          moves: [StockMove(id: 'm1', farmId: 'f1', productId: 'fz3', date: '2026-12-01', kind: 'received', quantity: 1000)],
+          applications: [_fert('f', '2026-12-05', [('fz3', 250)])]);
+    await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
+    await tester.tap(find.text('Fertilizer shed'));
+    await tester.pumpAndSettle();
+    expect(find.text('750 kg'), findsOneWidget);
+    expect(find.text('30 bags of 25 kg'), findsOneWidget);
+  });
+
+  testWidgets('Chemical shed: clicking a chemical opens its label; none yet: upload it; the stock card from the tile', (tester) async {
+    final labelled = AgroProduct(id: 'c3', kind: 'chemical', name: 'Labelcide 250 EC', unit: 'L', labelPath: 'c3/x.pdf', labelName: 'Labelcide label.pdf');
+    final repo = _LabelRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: [..._products, labelled],
+          moves: [
+            StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10),
+            StockMove(id: 'm2', farmId: 'f1', productId: 'c3', date: '2026-12-01', kind: 'received', quantity: 5),
+          ],
+          applications: const []);
+    await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
+    expect(find.text('No label yet'), findsNWidgets(2)); // Testacide and Weedaway
+    expect(find.text('Click for the label'), findsOneWidget);
+    // No label: asks to upload one.
+    await tester.tap(find.text('Testacide 500 SC'));
+    await tester.pumpAndSettle();
+    expect(find.text('No label for Testacide 500 SC yet'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    // The label.
+    await tester.tap(find.text('Labelcide 250 EC'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('label_view')), findsOneWidget);
+    expect(repo.downloaded, ['c3/x.pdf']);
+    expect(find.text('Replace label'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('label_stock_card')));
+    await tester.pumpAndSettle();
+    expect(find.byType(StockCardPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(StockCardPage))).pop();
+    await tester.pumpAndSettle();
+    // The stock card straight from the tile.
+    await tester.tap(find.byKey(const Key('stock_card_c1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(StockCardPage), findsOneWidget);
+    expect(AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'x', 'label_path': 'x/y.pdf'}).hasLabel, isTrue);
+    expect(labelled.toRow().containsKey('label_path'), isFalse);
   });
 
   testWidgets('Spray form: the safety wear is needed; the label check warns for a crop not on it', (tester) async {

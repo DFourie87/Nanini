@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/formatters.dart';
@@ -5,8 +6,11 @@ import '../../core/widgets/confirm_dialog.dart';
 import '../../core/widgets/date_pick.dart';
 import '../../core/widgets/dialog_error.dart';
 import '../../core/widgets/nanini_app_bar.dart';
+import '../../core/widgets/toast.dart';
 import '../../core/run_once.dart';
 import '../hours/hours_payslip_preview.dart' show showPdfPreview;
+import '../hours/pdf_view_page.dart';
+import '../suppliers/suppliers_photo.dart' show photosToPdf;
 import '../../theme/nanini_theme.dart';
 import 'production_data.dart';
 import 'production_models.dart';
@@ -27,6 +31,10 @@ class StockTab extends StatefulWidget {
 class _StockTabState extends State<StockTab> {
   var kind = 'chemical';
   ProductionData get data => widget.data;
+
+  void _openCard(AgroProduct p) => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => StockCardPage(data: data, farmId: widget.farmId, productId: p.id),
+      ));
 
   @override
   Widget build(BuildContext context) {
@@ -111,9 +119,10 @@ class _StockTabState extends State<StockTab> {
               width: 300,
               child: _StockCardTile(
                 row: r,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => StockCardPage(data: data, farmId: widget.farmId, productId: r.product.id),
-                )),
+                // A chemical: its label (the stock card from there or the
+                // tile's button); a fertilizer: its stock card.
+                onTap: r.product.isChemical ? () => openChemicalLabel(context, data, widget.farmId, r.product) : () => _openCard(r.product),
+                onStockCard: r.product.isChemical ? () => _openCard(r.product) : null,
               ),
             ),
         ]),
@@ -123,9 +132,12 @@ class _StockTabState extends State<StockTab> {
 }
 
 class _StockCardTile extends StatelessWidget {
-  const _StockCardTile({required this.row, required this.onTap});
+  const _StockCardTile({required this.row, required this.onTap, this.onStockCard});
   final ShedStock row;
   final VoidCallback onTap;
+
+  /// Opens the stock card when a tap on the tile opens something else.
+  final VoidCallback? onStockCard;
   @override
   Widget build(BuildContext context) {
     final p = row.product;
@@ -146,6 +158,9 @@ class _StockCardTile extends StatelessWidget {
               Text(p.activeIngredient ?? p.nutrients!, style: const TextStyle(color: NaniniColors.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 8),
             Text(fmtQty(row.book, p.unit), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: negative ? NaniniColors.red : NaniniColors.ink)),
+            if (p.bagKg != null)
+              Text('${fmtBags(row.book, p.bagKg!)} of ${fmtQty(p.bagKg, 'kg')}',
+                  key: Key('stock_bags_${p.id}'), style: TextStyle(fontWeight: FontWeight.w700, color: negative ? NaniniColors.red : NaniniColors.ink)),
             const SizedBox(height: 6),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
@@ -167,6 +182,16 @@ class _StockCardTile extends StatelessWidget {
                 'Counted ${fmtDateDisplay(row.lastCount!.date)}: ${(diff ?? 0).abs() < 0.0005 ? 'as the book' : '${diff! > 0 ? '+' : ''}${fmtQty(diff, p.unit)} against the book'}',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: (diff ?? 0).abs() < 0.0005 ? NaniniColors.green : NaniniColors.red),
               ),
+            if (onStockCard != null)
+              Row(children: [
+                Icon(p.hasLabel ? Icons.description_outlined : Icons.report_gmailerrorred_outlined, size: 16, color: p.hasLabel ? NaniniColors.green : NaniniColors.amber),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(p.hasLabel ? 'Click for the label' : 'No label yet',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.hasLabel ? NaniniColors.green : NaniniColors.amber)),
+                ),
+                TextButton(key: Key('stock_card_${p.id}'), onPressed: onStockCard, child: const Text('Stock card')),
+              ]),
           ]),
         ),
       ),
@@ -421,6 +446,66 @@ class _MoveFormState extends State<_MoveForm> {
 }
 
 /// The chemicals or fertilizers (every farm uses the same list).
+/// A chemical's label, full screen; without one yet: upload it.
+Future<void> openChemicalLabel(BuildContext context, ProductionData data, String farmId, AgroProduct p) async {
+  if (!p.hasLabel) {
+    final upload = await confirmDialog(context,
+        title: 'No label for ${p.name} yet', message: 'Upload its label (a PDF, or a photo of it) to open it from the shed.', confirmLabel: 'Upload label');
+    if (upload && context.mounted) await uploadChemicalLabel(context, data, p);
+    return;
+  }
+  await Navigator.of(context).push(MaterialPageRoute(
+    fullscreenDialog: true,
+    builder: (ctx) => PdfViewPage(
+      key: const Key('label_view'),
+      title: 'Label -- ${p.name}',
+      pdf: () => data.repo.downloadLabel(p.labelPath!),
+      fileName: p.labelName ?? 'label.pdf',
+      bottom: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
+          OutlinedButton.icon(
+            key: const Key('label_stock_card'),
+            onPressed: () => Navigator.of(ctx).pushReplacement(MaterialPageRoute(builder: (_) => StockCardPage(data: data, farmId: farmId, productId: p.id))),
+            icon: const Icon(Icons.list_alt_outlined),
+            label: const Text('Stock card'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => runOnce('production.label_replace', () async {
+              if (await uploadChemicalLabel(ctx, data, p) && ctx.mounted) Navigator.of(ctx).pop();
+            }),
+            icon: const Icon(Icons.upload_file),
+            label: const Text('Replace label'),
+          ),
+        ]),
+      ),
+    ),
+  ));
+}
+
+/// Picks [p]'s label (a PDF, or a photo made into one) and uploads it;
+/// true when uploaded.
+Future<bool> uploadChemicalLabel(BuildContext context, ProductionData data, AgroProduct p) async {
+  final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'], withData: true);
+  final f = picked?.files.firstOrNull;
+  if (f == null || !context.mounted) return false;
+  if (f.bytes == null) {
+    await showProblem(context, 'Could not read that file -- try again.');
+    return false;
+  }
+  if (f.size > 15 * 1024 * 1024) {
+    await showProblem(context, 'That file is over 15 MB.');
+    return false;
+  }
+  final isPdf = f.name.toLowerCase().endsWith('.pdf');
+  final pdf = isPdf ? f.bytes! : await photosToPdf([f.bytes!]);
+  final name = isPdf ? f.name : '${f.name.replaceAll(RegExp(r'\.[^.]+$'), '')}.pdf';
+  if (!context.mounted) return false;
+  final ok = await trySave(context, () => data.repo.uploadLabel(p, pdf, name));
+  if (ok && context.mounted) showToast(context, 'Label uploaded for ${p.name}');
+  return ok;
+}
+
 class ProductsPage extends StatelessWidget {
   const ProductsPage({super.key, required this.data, required this.kind, required this.farmName});
   final ProductionData data;
@@ -629,6 +714,24 @@ class _ProductFormState extends State<_ProductForm> {
                   value: inShed,
                   onChanged: (v) => setState(() => inShed = v),
                 ),
+              if (chem && widget.existing != null)
+                ListenableBuilder(
+                  listenable: widget.data,
+                  builder: (context, _) {
+                    final p = widget.data.productsById[widget.existing!.id] ?? widget.existing!;
+                    return Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      OutlinedButton.icon(
+                        key: const Key('product_label'),
+                        onPressed: () => runOnce('production.label_upload', () => uploadChemicalLabel(context, widget.data, p)),
+                        icon: const Icon(Icons.upload_file),
+                        label: Text(p.hasLabel ? 'Replace the label' : 'Upload the label (PDF or photo)'),
+                      ),
+                      if (p.hasLabel) Text(p.labelName ?? 'Label uploaded', style: const TextStyle(color: NaniniColors.green, fontWeight: FontWeight.w600)),
+                    ]);
+                  },
+                ),
+              if (chem && widget.existing == null)
+                const Text('Save the chemical first, then open it again to upload its label.', style: TextStyle(color: NaniniColors.muted, fontSize: 12)),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Still used'), value: active, onChanged: (v) => setState(() => active = v)),
             ]),
           ),

@@ -211,6 +211,8 @@ class AgroProduct {
     this.priceSource,
     this.priceManual = false,
     this.inShed = true,
+    this.labelPath,
+    this.labelName,
   });
   final String id;
 
@@ -270,6 +272,24 @@ class AgroProduct {
   /// Laeveld): sprayed and kept in the chemical shed, its elements count.
   bool get isFoliarFeed => isChemical && allElements.isNotEmpty;
 
+  /// Its label (a PDF in the "agro-labels" storage bucket), uploaded on the
+  /// hub; set apart from the rest (not in [toRow]), so saving the product
+  /// never loses it.
+  final String? labelPath;
+  final String? labelName;
+  bool get hasLabel => (labelPath ?? '').isNotEmpty;
+
+  /// A fertilizer's bag size in kg, from its name ("MG SULPHATE 25KG
+  /// Specialities" -> 25; the last size in it), or null: not in bags.
+  double? get bagKg {
+    if (kind != 'fertilizer' || unit.toLowerCase() != 'kg') return null;
+    final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(KG|G)(?![A-Za-z])', caseSensitive: false).allMatches(name).lastOrNull;
+    if (m == null) return null;
+    final v = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+    if (v == null || v <= 0) return null;
+    return m.group(2)!.toUpperCase() == 'G' ? v / 1000 : v;
+  }
+
   /// The elements besides N, P and K, as on fertilizer labels.
   static const otherElements = ['Ca', 'Mg', 'S', 'Zn', 'B', 'Fe', 'Mn', 'Cu', 'Mo'];
 
@@ -311,6 +331,8 @@ class AgroProduct {
         priceSource: j['price_source'] as String?,
         priceManual: j['price_manual'] as bool? ?? false,
         inShed: j['in_shed'] as bool? ?? true,
+        labelPath: j['label_path'] as String?,
+        labelName: j['label_name'] as String?,
       );
 
   Map<String, dynamic> toRow() => {
@@ -807,6 +829,21 @@ List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products
 }
 
 double _r(double v) => (v * 1000).roundToDouble() / 1000;
+
+/// [kg] of a fertilizer in its [bagKg] bags: "50 bags", "24 bags + 37.5 kg",
+/// "1 bag".
+String fmtBags(double kg, double bagKg) {
+  final sign = kg < 0 ? '-' : '';
+  final a = kg.abs();
+  var whole = (a / bagKg + 1e-9).floor();
+  var rest = _r(a - whole * bagKg);
+  if (rest >= bagKg - 0.0005) {
+    whole++;
+    rest = 0;
+  }
+  final bags = '$sign$whole bag${whole == 1 ? '' : 's'}';
+  return rest < 0.0005 ? bags : '$bags + ${fmtQty(rest, 'kg')}';
+}
 
 /// "12.5 L", "40 kg".
 String fmtQty(num? q, String unit) {
