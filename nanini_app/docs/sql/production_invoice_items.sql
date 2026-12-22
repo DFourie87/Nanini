@@ -25,6 +25,16 @@ alter table agro_products add column if not exists price_manual boolean not null
 -- Kept in the shed (stock and counts), or not: Kalkor's gypsum goes
 -- straight onto the lands.
 alter table agro_products add column if not exists in_shed boolean not null default true;
+-- Its other names on the invoices: a double that was removed ("AVOCET 1L"
+-- kept as "Avocet - 1 L") -- its invoices stay with it and don't add the
+-- double again.
+alter table agro_products add column if not exists other_names text[] not null default '{}';
+
+-- [p_name] is [p]'s name on an invoice: its own, or one of its other names.
+create or replace function agro_named(p agro_products, p_name text)
+returns boolean language sql stable as $$
+  select lower(p.name) = lower(p_name) or exists (select 1 from unnest(p.other_names) o where lower(o) = lower(p_name));
+$$;
 
 -- The kind of product a supplier's invoices hold, or null: not one of them.
 create or replace function agro_kind_for_supplier(p_supplier text)
@@ -125,13 +135,13 @@ begin
   end if;
   insert into agro_products (kind, name, unit, supplier, in_shed)
   select v_kind, v_name, agro_item_unit(v_kind, v_name), v_supplier, agro_supplier_in_shed(v_supplier)
-   where not exists (select 1 from agro_products p where p.kind = v_kind and lower(p.name) = lower(v_name));
+   where not exists (select 1 from agro_products p where p.kind = v_kind and agro_named(p, v_name));
   update agro_products p
      set price = x.price, price_date = x.doc_date, price_source = x.source
     from (select agro_line_price(v_supplier, v_name, p2.unit, new.quantity, new.excl_amount) as price, d.doc_date,
                  v_supplier || ' invoice' || coalesce(' ' || d.reference, '') as source, p2.id
             from agro_products p2, supplier_docs d
-           where p2.kind = v_kind and lower(p2.name) = lower(v_name) and d.id = new.doc_id) x
+           where p2.kind = v_kind and agro_named(p2, v_name) and d.id = new.doc_id) x
    where p.id = x.id and x.price is not null and not p.price_manual
      and (p.price_date is null or x.doc_date >= p.price_date);
   -- A new Kalkor gypsum item gets the analysis (the function is made further down).
@@ -164,19 +174,19 @@ select x.kind, x.name, agro_item_unit(x.kind, x.name), x.supplier, agro_supplier
        and agro_item_name(l.description) is not null
      order by agro_kind_for_supplier(s.name), lower(agro_item_name(l.description)), d.doc_date desc
   ) x
- where not exists (select 1 from agro_products p where p.kind = x.kind and lower(p.name) = lower(x.name));
+ where not exists (select 1 from agro_products p where p.kind = x.kind and agro_named(p, x.name));
 
 -- Their prices from the latest invoice each is on.
 update agro_products p
    set price = x.price, price_date = x.doc_date, price_source = x.source
   from (
-    select distinct on (p2.id) p2.id, agro_line_price(s.name, p2.name, p2.unit, l.quantity, l.excl_amount) as price, d.doc_date,
+    select distinct on (p2.id) p2.id, agro_line_price(s.name, agro_item_name(l.description), p2.unit, l.quantity, l.excl_amount) as price, d.doc_date,
            s.name || ' invoice' || coalesce(' ' || d.reference, '') as source
       from agro_products p2
       join suppliers s on agro_kind_for_supplier(s.name) = p2.kind
       join supplier_docs d on d.supplier_id = s.id and d.kind = 'invoice'
-      join supplier_doc_lines l on l.doc_id = d.id and lower(agro_item_name(l.description)) = lower(p2.name)
-     where agro_line_price(s.name, p2.name, p2.unit, l.quantity, l.excl_amount) is not null
+      join supplier_doc_lines l on l.doc_id = d.id and agro_named(p2, agro_item_name(l.description))
+     where agro_line_price(s.name, agro_item_name(l.description), p2.unit, l.quantity, l.excl_amount) is not null
      order by p2.id, d.doc_date desc, l.line_no
   ) x
  where p.id = x.id and not p.price_manual;
