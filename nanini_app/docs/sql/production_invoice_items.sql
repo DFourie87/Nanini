@@ -161,21 +161,20 @@ begin
 end
 $$;
 
--- A chemical's name without its pack size (the last one, e.g. "ACE 750 SP
--- 750G" -> "ACE 750 SP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA"):
--- the packaging doesn't matter, its sizes are one product. "ALVURAN 100G"
--- keeps its 100G (granules, not grams: no other number in the name).
+-- A chemical's name without its pack sizes ("ACE 750 SP 750G" -> "ACE 750
+-- SP", "ALLBUFF-484SL-20L-ZA" -> "ALLBUFF-484SL-ZA", "ALVURAN 100G 25KG" ->
+-- "ALVURAN"), as the chemical shed shows it: the packaging doesn't matter,
+-- its sizes are one product.
 create or replace function agro_strip_pack(p_name text)
 returns text language plpgsql immutable as $$
 declare
-  m text[];
-  head text;
+  v text;
 begin
-  m := regexp_match(coalesce(p_name, ''), '^(|.*[^0-9.,])(\d+(?:[.,]\d+)?)\s*(ml|ltr|lt|l|kg|g)(?![a-z])(.*)$', 'i');
-  if m is null then return p_name; end if;
-  head := rtrim(m[1], ' -');
-  if head = '' or (upper(m[3]) = 'G' and head !~ '\d') then return p_name; end if;
-  return head || m[4];
+  v := regexp_replace(coalesce(p_name, ''), '[\s-]*(?<![0-9.,])\d+(?:[.,]\d+)?\s*(ml|ltr|lt|l|kg|g)(?![a-z])', '', 'gi');
+  v := regexp_replace(v, '([-/_])\s*[-/_]+', '\1', 'g');
+  v := regexp_replace(v, '^[\s/_-]+|[\s/_-]+$', '', 'g');
+  v := regexp_replace(v, '\s+', ' ', 'g');
+  return case when v = '' then p_name else v end;
 end
 $$;
 
