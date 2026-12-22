@@ -222,8 +222,8 @@ class _ApplicationFormState extends State<ApplicationForm> {
                           },
                         ),
                       if (spray) ...[
-                        SizedBox(width: 110, child: TextField(controller: start, decoration: const InputDecoration(labelText: 'Start (07:30)'))),
-                        SizedBox(width: 110, child: TextField(controller: end, decoration: const InputDecoration(labelText: 'End (09:15)'))),
+                        SizedBox(width: 260, child: TextField(controller: start, decoration: const InputDecoration(labelText: 'Start (07:30)'))),
+                        SizedBox(width: 260, child: TextField(controller: end, decoration: const InputDecoration(labelText: 'End (09:15)'))),
                       ],
                     ]),
                   ]),

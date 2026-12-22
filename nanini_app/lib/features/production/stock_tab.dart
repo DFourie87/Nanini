@@ -348,26 +348,22 @@ class _MoveFormState extends State<_MoveForm> {
               onChanged: (v) => setState(() => productId = v),
             ),
             const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('move_qty'),
-                  controller: qty,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: '${widget.kind == 'count' ? 'On the shelf' : 'Quantity'} (${p?.unit ?? 'L / kg'})'),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.event),
-                label: Text(fmtDateDisplay(date)),
-                onPressed: () async {
-                  final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
-                  if (d != null) setState(() => date = toDateStr(d));
-                },
-              ),
-            ]),
+            TextField(
+              key: const Key('move_qty'),
+              controller: qty,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: '${widget.kind == 'count' ? 'On the shelf' : 'Quantity'} (${p?.unit ?? 'L / kg'})'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event),
+              label: Text(fmtDateDisplay(date)),
+              onPressed: () async {
+                final d = await pickDate(context, initialDate: parseDateStr(date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)));
+                if (d != null) setState(() => date = toDateStr(d));
+              },
+            ),
             if (widget.kind == 'count' && book != null && p != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -382,27 +378,23 @@ class _MoveFormState extends State<_MoveForm> {
               const SizedBox(height: 12),
               TextField(controller: invoice, decoration: const InputDecoration(labelText: 'Invoice / delivery note no.')),
               const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.event),
-                  onPressed: () async {
-                    final d = await pickDate(context, initialDate: parseDateStr(ordered ?? date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)), helpText: 'Order date');
-                    if (d != null) setState(() => ordered = toDateStr(d));
-                  },
-                  label: Text(ordered == null ? 'Order date' : 'Ordered ${fmtDateDisplay(ordered)}'),
-                ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event),
+                onPressed: () async {
+                  final d = await pickDate(context, initialDate: parseDateStr(ordered ?? date) ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)), helpText: 'Order date');
+                  if (d != null) setState(() => ordered = toDateStr(d));
+                },
+                label: Text(ordered == null ? 'Order date' : 'Ordered ${fmtDateDisplay(ordered)}'),
               ),
               const SizedBox(height: 12),
-              Row(children: [
-                OutlinedButton(
-                  onPressed: () async {
-                    final d = await pickDate(context, initialDate: parseDateStr(expiry) ?? DateTime.now().add(const Duration(days: 365)), firstDate: DateTime(2020), lastDate: DateTime(2040), helpText: 'Expiry date');
-                    if (d != null) setState(() => expiry = toDateStr(d));
-                  },
-                  child: Text(expiry == null ? 'Expiry date' : 'Expires ${fmtDateDisplay(expiry)}'),
-                ),
-              ]),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event),
+                onPressed: () async {
+                  final d = await pickDate(context, initialDate: parseDateStr(expiry) ?? DateTime.now().add(const Duration(days: 365)), firstDate: DateTime(2020), lastDate: DateTime(2040), helpText: 'Expiry date');
+                  if (d != null) setState(() => expiry = toDateStr(d));
+                },
+                label: Text(expiry == null ? 'Expiry date' : 'Expires ${fmtDateDisplay(expiry)}'),
+              ),
             ],
             const SizedBox(height: 12),
             TextField(controller: doneBy, decoration: InputDecoration(labelText: widget.kind == 'count' ? 'Counted by' : 'Who')),
@@ -709,11 +701,9 @@ class _ProductFormState extends State<_ProductForm> {
               ]),
               if (chem) ...[
                 const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: TextField(controller: phi, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Withholding period (PHI), days'))),
-                  const SizedBox(width: 12),
-                  Expanded(child: TextField(controller: rei, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Re-entry (REI), hours'))),
-                ]),
+                TextField(controller: phi, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Withholding period (PHI), days')),
+                const SizedBox(height: 12),
+                TextField(controller: rei, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Re-entry (REI), hours')),
               ],
               const SizedBox(height: 12),
               TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
