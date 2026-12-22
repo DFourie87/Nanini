@@ -886,7 +886,9 @@ List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products
       received: _r(since.where((l) => l.change > 0).fold(0.0, (s, l) => s + l.change)),
       used: _r(-since.where((l) => l.change < 0).fold(0.0, (s, l) => s + l.change)),
       ids: ids,
-      name: p.isChemical ? shedName(p.name) : p.name,
+      // The pack size is left out: a chemical's sizes are one product; a
+      // fertilizer's bag size shows with its stock ("500 kg (10 x 50 kg)").
+      name: p.isChemical || p.bagKg != null ? shedName(p.name) : p.name,
     ));
   }
   out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -895,19 +897,20 @@ List<ShedStock> shedStock(String farmId, String kind, List<AgroProduct> products
 
 double _r(double v) => (v * 1000).roundToDouble() / 1000;
 
-/// [kg] of a fertilizer in its [bagKg] bags: "50 bags", "24 bags + 37.5 kg",
-/// "1 bag".
-String fmtBags(double kg, double bagKg) {
-  final sign = kg < 0 ? '-' : '';
-  final a = kg.abs();
-  var whole = (a / bagKg + 1e-9).floor();
-  var rest = _r(a - whole * bagKg);
+/// How [kg] of a fertilizer is made up in its [bagKg] bags: "10 x 50 kg",
+/// "24 x 50 kg + 37.5 kg" (an open bag), "open bag 20 kg"; null when there
+/// is none (or less than none).
+String? fmtBags(double kg, double bagKg) {
+  if (kg < 0.0005 || bagKg <= 0) return null;
+  var whole = (kg / bagKg + 1e-9).floor();
+  var rest = _r(kg - whole * bagKg);
   if (rest >= bagKg - 0.0005) {
     whole++;
     rest = 0;
   }
-  final bags = '$sign$whole bag${whole == 1 ? '' : 's'}';
-  return rest < 0.0005 ? bags : '$bags + ${fmtQty(rest, 'kg')}';
+  final bag = fmtQty(bagKg, 'kg');
+  if (whole == 0) return 'open bag ${fmtQty(rest, 'kg')}';
+  return rest < 0.0005 ? '$whole x $bag' : '$whole x $bag + ${fmtQty(rest, 'kg')}';
 }
 
 /// "12.5 L", "40 kg".

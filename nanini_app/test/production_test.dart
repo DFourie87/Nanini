@@ -370,23 +370,26 @@ void main() {
     expect(f('LAN 28').bagKg, isNull);
     expect(f('Bacstim 100 20Lit Specialities', unit: 'L').bagKg, isNull);
     expect(f('KICKBACK 700 WP 5KG', kind: 'chemical').bagKg, isNull);
-    expect(fmtBags(2500, 50), '50 bags');
-    expect(fmtBags(1237.5, 50), '24 bags + 37.5 kg');
-    expect(fmtBags(25, 25), '1 bag');
-    expect(fmtBags(-50, 50), '-1 bag');
+    expect(fmtBags(500, 50), '10 x 50 kg');
+    expect(fmtBags(1237.5, 50), '24 x 50 kg + 37.5 kg');
+    expect(fmtBags(25, 25), '1 x 25 kg');
+    expect(fmtBags(20, 50), 'open bag 20 kg');
+    expect(fmtBags(0, 50), isNull);
+    expect(fmtBags(-50, 50), isNull);
   });
 
   testWidgets('Fertilizer shed: the book stock in bags as well', (tester) async {
-    final bagged = AgroProduct(id: 'fz3', kind: 'fertilizer', name: 'OMNICAL 25KG Specialities', unit: 'kg');
+    final bagged = AgroProduct(id: 'fz3', kind: 'fertilizer', name: '1:0:1(36) 50KG Granulars', unit: 'kg');
     final data = ProductionData(listen: false)
       ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], employees: const [], blocks: _blocks, plantings: _plantings, products: [..._products, bagged],
           moves: [StockMove(id: 'm1', farmId: 'f1', productId: 'fz3', date: '2026-12-01', kind: 'received', quantity: 1000)],
-          applications: [_fert('f', '2026-12-05', [('fz3', 250)])]);
+          applications: [_fert('f', '2026-12-05', [('fz3', 500)])]);
     await pumpHub(tester, StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'));
     await tester.tap(find.text('Fertilizer shed'));
     await tester.pumpAndSettle();
-    expect(find.text('750 kg'), findsOneWidget);
-    expect(find.text('30 bags of 25 kg'), findsOneWidget);
+    expect(find.text('1:0:1(36) Granulars'), findsOneWidget); // the bag size shows with the stock
+    expect(find.text('500 kg'), findsOneWidget);
+    expect(find.text('(10 x 50 kg)'), findsOneWidget);
   });
 
   testWidgets('Chemical shed: clicking a chemical opens its label; none yet: upload it; the stock card from the tile', (tester) async {

@@ -157,10 +157,15 @@ class _StockCardTile extends StatelessWidget {
             if ((p.activeIngredient ?? p.nutrients ?? '').isNotEmpty)
               Text(p.activeIngredient ?? p.nutrients!, style: const TextStyle(color: NaniniColors.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 8),
-            Text(fmtQty(row.book, p.unit), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: negative ? NaniniColors.red : NaniniColors.ink)),
-            if (p.bagKg != null)
-              Text('${fmtBags(row.book, p.bagKg!)} of ${fmtQty(p.bagKg, 'kg')}',
-                  key: Key('stock_bags_${p.id}'), style: TextStyle(fontWeight: FontWeight.w700, color: negative ? NaniniColors.red : NaniniColors.ink)),
+            // A fertilizer in bags: the total and how it is made up, "500 kg (10 x 50 kg)".
+            Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: 6, children: [
+              Text(fmtQty(row.book, p.unit), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: negative ? NaniniColors.red : NaniniColors.ink)),
+              if (p.bagKg != null && fmtBags(row.book, p.bagKg!) != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('(${fmtBags(row.book, p.bagKg!)})', key: Key('stock_bags_${p.id}'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ),
+            ]),
             const SizedBox(height: 6),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
