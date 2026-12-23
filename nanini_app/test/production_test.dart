@@ -855,6 +855,10 @@ void instructionTests() {
     expect(guideLineFor(c('Karate 50 EC'), guide)?.id, 'd');
     expect(guideLineFor(c('Bravo 720 SC'), guide), isNull);
     expect(guideLineFor(c('Testamistarol'), guide), isNull);
+    // Another product with more to its name: not on the guide.
+    expect(guideLineFor(c('Wetcit Duo'), [...guide, g('e', 'Wetcit')]), isNull);
+    expect(guideLineFor(c('Wetcit'), [...guide, g('e', 'Wetcit')])?.id, 'e');
+    expect(guideLineFor(c('Amistar Top'), [guide[0]]), isNull);
     expect(guideFor(guide, 'f1', 'Peppadew (Piquanté)'), hasLength(4));
     expect(guideFor(guide, 'f1', 'Potatoes'), isEmpty);
     expect(guideFor(guide, 'f2', 'Peppadew'), isEmpty);

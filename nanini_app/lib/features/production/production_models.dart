@@ -1049,9 +1049,10 @@ List<SprayGuideLine> guideFor(List<SprayGuideLine> guide, String farmId, String?
   return [for (final l in guide) if (l.farmId == farmId && l.crops.any(c.contains)) l];
 }
 
-/// [p]'s line in the guide [lines]: one of the line's names is in the
-/// chemical's name (its words, in order) -- the one with the most words
-/// ("Amistar Top" before "Amistar"). Null: not on the guide.
+/// [p]'s line in the guide [lines]: one of the line's names is the
+/// chemical's name, give or take a strength or formulation code ("Amistar"
+/// is "Amistar 250 SC"; "Wetcit" is not "Wetcit Duo", nor "Amistar"
+/// "Amistar Top"). Null: not on the guide.
 SprayGuideLine? guideLineFor(AgroProduct p, List<SprayGuideLine> lines) {
   final words = _guideWords(p.name);
   SprayGuideLine? best;
@@ -1063,6 +1064,10 @@ SprayGuideLine? guideLineFor(AgroProduct p, List<SprayGuideLine> lines) {
         var ok = true;
         for (var k = 0; k < n.length && ok; k++) {
           ok = words[i + k] == n[k];
+        }
+        // Anything else in the chemical's name is a strength ("250").
+        for (var k = 0; k < words.length && ok; k++) {
+          if (k < i || k >= i + n.length) ok = words[k].contains(RegExp(r'\d'));
         }
         if (ok) {
           best = l;
