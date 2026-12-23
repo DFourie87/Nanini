@@ -54,9 +54,11 @@ class _FieldsTabState extends State<FieldsTab> {
       centre: farmPoint(data.farms.where((f) => f.id == widget.farmId).firstOrNull?.name),
       onSelect: (b) => setState(() => selected = b?.id),
     );
-    final side = sel == null
-        ? _BlockList(data: data, blocks: blocks, onPick: (b) => setState(() => selected = b.id), onAdd: _addBlock)
-        : BlockPanel(key: ValueKey(sel.id), data: data, block: sel, onClose: () => setState(() => selected = null), mapTiles: widget.mapTiles);
+    // inPage: under the map, in the page's own scroll (a phone) -- the
+    // panel then doesn't scroll by itself, so a swipe on it scrolls the page.
+    Widget side({required bool inPage}) => sel == null
+        ? _BlockList(data: data, blocks: blocks, onPick: (b) => setState(() => selected = b.id), onAdd: _addBlock, inPage: inPage)
+        : BlockPanel(key: ValueKey(sel.id), data: data, block: sel, onClose: () => setState(() => selected = null), mapTiles: widget.mapTiles, inPage: inPage);
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= 900) {
         return Padding(
@@ -64,14 +66,14 @@ class _FieldsTabState extends State<FieldsTab> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(child: map),
             const SizedBox(width: 12),
-            SizedBox(width: 430, child: side),
+            SizedBox(width: 430, child: side(inPage: false)),
           ]),
         );
       }
       return ListView(padding: const EdgeInsets.all(12), children: [
         SizedBox(height: 380, child: map),
         const SizedBox(height: 12),
-        side,
+        side(inPage: true),
       ]);
     });
   }
@@ -79,11 +81,14 @@ class _FieldsTabState extends State<FieldsTab> {
 
 /// Every block of the farm (none tapped yet): tap one to open it.
 class _BlockList extends StatelessWidget {
-  const _BlockList({required this.data, required this.blocks, required this.onPick, required this.onAdd});
+  const _BlockList({required this.data, required this.blocks, required this.onPick, required this.onAdd, this.inPage = false});
   final ProductionData data;
   final List<ProductionBlock> blocks;
   final ValueChanged<ProductionBlock> onPick;
   final VoidCallback onAdd;
+
+  /// In the page's own scroll: doesn't scroll by itself.
+  final bool inPage;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +112,7 @@ class _BlockList extends StatelessWidget {
           Flexible(
             child: ListView(
               shrinkWrap: true,
+              physics: inPage ? const NeverScrollableScrollPhysics() : null,
               children: [
                 for (final b in blocks)
                   () {
@@ -143,11 +149,15 @@ class _BlockList extends StatelessWidget {
 /// The block tapped: what's planted (planted, harvest started, harvest
 /// ended), its sprays and fertilizer, and quick buttons.
 class BlockPanel extends StatelessWidget {
-  const BlockPanel({super.key, required this.data, required this.block, required this.onClose, this.mapTiles = true});
+  const BlockPanel({super.key, required this.data, required this.block, required this.onClose, this.mapTiles = true, this.inPage = false});
   final ProductionData data;
   final ProductionBlock block;
   final VoidCallback onClose;
   final bool mapTiles;
+
+  /// In the page's own scroll (a phone): doesn't scroll by itself, so a
+  /// swipe on it scrolls the page down to its buttons.
+  final bool inPage;
 
   Future<void> _draw(BuildContext context) async {
     final pts = await Navigator.of(context).push<List<LatLng>>(MaterialPageRoute(
@@ -186,6 +196,7 @@ class BlockPanel extends StatelessWidget {
     return Card(
       child: ListView(
         shrinkWrap: true,
+        physics: inPage ? const NeverScrollableScrollPhysics() : null,
         padding: const EdgeInsets.all(16),
         children: [
           Row(children: [

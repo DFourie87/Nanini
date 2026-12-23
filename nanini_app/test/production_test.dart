@@ -12,6 +12,7 @@ import 'package:nanini_app/features/capture/captured_review_screen.dart' show ca
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/production/application_form.dart';
 import 'package:nanini_app/features/production/farm_map.dart';
+import 'package:nanini_app/features/production/fields_tab.dart';
 import 'package:nanini_app/features/production/production_data.dart';
 import 'package:nanini_app/features/production/production_home_screen.dart';
 import 'package:nanini_app/features/production/production_models.dart';
@@ -495,6 +496,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GATSKOP'), findsWidgets);
     expect(find.text('GATSKOP 20L'), findsNothing);
+  });
+
+  testWidgets('Fields on a phone: after tapping a block, a swipe on its card scrolls down to the buttons', (tester) async {
+    final data = _data();
+    await pumpHub(tester, FieldsTab(data: data, farmId: 'f1', mapTiles: false));
+    tester.view.physicalSize = const Size(390, 700);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Block 3').last);
+    await tester.pumpAndSettle();
+    final panel = find.byType(BlockPanel);
+    double bottom() => tester.getBottomLeft(panel).dy;
+    expect(bottom(), greaterThan(700)); // its last buttons: off the screen
+    await tester.dragFrom(Offset(195, tester.getTopLeft(panel).dy + 60), const Offset(0, -600)); // a swipe on the card
+    await tester.pumpAndSettle();
+    expect(bottom(), lessThanOrEqualTo(700)); // on the screen now
   });
 
   testWidgets('Chemical shed: grouped by type -- fungicides, insecticides, herbicides, foliar fertilizers, other, not set', (tester) async {

@@ -192,8 +192,8 @@ class _FarmMapState extends State<FarmMap> {
           ),
           if (drawn.isEmpty)
             Positioned(
-              left: 0,
-              right: 0,
+              left: 12,
+              right: 12,
               bottom: 36,
               child: Center(
                 child: _MapChip(icon: Icons.info_outline, label: 'Find the farm, then add a field and draw it on the map', onTap: _search),
@@ -237,7 +237,7 @@ class _MapChip extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 18, color: NaniniColors.muted), const SizedBox(width: 8), Text(label)]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 18, color: NaniniColors.muted), const SizedBox(width: 8), Flexible(child: Text(label))]), // a long label wraps on a phone
           ),
         ),
       );
