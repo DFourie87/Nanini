@@ -10,3 +10,6 @@ begin
       check (chem_type in ('fungicide', 'insecticide', 'herbicide', 'foliar', 'other'));
   end if;
 end $$;
+
+-- The app sees the new column at once.
+notify pgrst, 'reload schema';
