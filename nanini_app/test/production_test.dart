@@ -7,12 +7,14 @@ import 'package:latlong2/latlong.dart';
 import 'package:nanini_app/capture_app/capture_store.dart';
 import 'package:nanini_app/capture_app/flows/production_flow.dart';
 import 'package:nanini_app/capture_app/ref_data.dart';
+import 'package:nanini_app/core/formatters.dart';
 import 'package:nanini_app/features/capture/capture_models.dart';
 import 'package:nanini_app/features/capture/captured_review_screen.dart' show captureDetailLines;
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/production/application_form.dart';
 import 'package:nanini_app/features/production/farm_map.dart';
 import 'package:nanini_app/features/production/fields_tab.dart';
+import 'package:nanini_app/features/production/orders.dart';
 import 'package:nanini_app/features/production/production_data.dart';
 import 'package:nanini_app/features/production/production_home_screen.dart';
 import 'package:nanini_app/features/production/production_models.dart';
@@ -104,6 +106,16 @@ class _ReportRepo extends ProductionRepository {
   final kept = <(SprayReportCopy, int)>[];
   @override
   Future<void> keepSprayReport(SprayReportCopy c, Uint8List pdf) async => kept.add((c, pdf.length));
+}
+
+class _OrderRepo extends ProductionRepository {
+  final saved = <AgroOrder>[];
+  @override
+  Future<AgroOrder> saveOrder(AgroOrder o) async {
+    final n = AgroOrder.fromJson({...o.toRow(), 'id': 'o${saved.length + 1}', 'no': saved.length + 1});
+    saved.add(n);
+    return n;
+  }
 }
 
 AgroInstruction _instruction({String id = 'i1', String status = 'open'}) => AgroInstruction(
@@ -967,6 +979,94 @@ void instructionTests() {
       final pdf = await (await buildPlantingSprayReport(data: data, farmName: 'Doornbult', planting: data.plantings.first, globalGap: gg)).save();
       expect(pdf.length, greaterThan(1000));
     }
+  });
+
+  test('Quotations & orders: where a product was last bought; the chemicals with the same active ingredient', () {
+    final products = [
+      AgroProduct(id: 'x1', kind: 'chemical', name: 'Testazox 250 SC', activeIngredient: 'Azoxystrobin 250 g/L', supplier: 'First Co', priceSource: 'Test Agro invoice T100', priceDate: '2026-10-01'),
+      AgroProduct(id: 'x2', kind: 'chemical', name: 'Teststrob 250 SC', activeIngredient: 'azoxystrobin 250g/l'),
+      AgroProduct(id: 'x3', kind: 'chemical', name: 'Testmix', activeIngredient: 'azoxystrobin 200 g/L + difenoconazole 125 g/L'),
+      AgroProduct(id: 'x4', kind: 'chemical', name: 'Testold 250 SC', activeIngredient: 'Azoxystrobin', active: false),
+      AgroProduct(id: 'x5', kind: 'chemical', name: 'Testnone'),
+    ];
+    final moves = [StockMove(id: 'm1', farmId: 'f1', productId: 'x1', date: '2026-11-05', kind: 'received', quantity: 20, supplier: 'Later Co')];
+    expect(lastPurchase(products[0], products, moves), ('Later Co', '2026-11-05'));
+    expect(lastPurchase(products[0], products, const []), ('Test Agro', '2026-10-01'));
+    expect(lastPurchase(products[4], products, const []), isNull);
+    expect(lastPurchase(AgroProduct(id: 'y', kind: 'fertilizer', name: 'LAN', supplier: 'Omnia'), const [], const []), ('Omnia', null));
+    expect(activeKey('Azoxystrobin 250 g/L'), {'azoxystrobin'});
+    expect([for (final x in sameActive(products[0], products)) x.name], ['Teststrob 250 SC']);
+    expect(sameActive(products[4], products), isEmpty);
+    final o = AgroOrder.fromJson({'id': 'o1', 'no': 7, 'kind': 'quote', 'status': 'requested', 'supplier': 'Test Agro', 'farm_id': 'f1', 'lines': [OrderLine(productId: 'x1', name: 'Testazox 250 SC', quantity: 40, unit: 'L', pack: '20 L').toJson()]});
+    expect((o.number, o.title, o.lines.single.pack), ('Q-0007', 'Request for quotation', '20 L'));
+    final ordered = o.moved('ordered', '2026-12-23');
+    expect((ordered.kind, ordered.status, ordered.orderedOn, ordered.number), ('order', 'ordered', '2026-12-23', 'O-0007'));
+    expect(ordered.moved('received', '2026-12-30').receivedOn, '2026-12-30');
+  });
+
+  testWidgets('Quotations & orders: a form with two suppliers makes one each; last bought and the same active show', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _OrderRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Testfarm'), Farm(id: 'f2', name: 'Otherfarm')],
+        employees: const [],
+        blocks: _blocks,
+        plantings: _plantings,
+        products: [
+          ..._products,
+          AgroProduct(id: 'x1', kind: 'chemical', name: 'Testazox 250 SC', unit: 'L', activeIngredient: 'Azoxystrobin 250 g/L', priceSource: 'Test Agro invoice T1', priceDate: '2026-10-01'),
+          AgroProduct(id: 'x2', kind: 'chemical', name: 'Teststrob 250 SC', unit: 'L', activeIngredient: 'azoxystrobin 250 g/L'),
+        ],
+        moves: const [],
+      );
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: OrderFormPage(data: data, farmId: 'f1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Testazox 250 SC').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Last bought from Test Agro on ${fmtDateDisplay('2026-10-01')}'), findsOneWidget);
+    expect(find.text('Same active (Azoxystrobin 250 g/L): Teststrob 250 SC'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('order_supplier_0'))).controller!.text, 'Test Agro');
+    await tester.enterText(find.byKey(const Key('order_qty_0')), '40');
+    await tester.enterText(find.byKey(const Key('order_pack_0')), '20 L');
+    await tester.tap(find.text('Add another product'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order_product_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LAN 28 (fertilizer)').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Not bought before (no invoice or delivery for it yet).'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('order_qty_1')), '1000');
+    await tester.tap(find.byKey(const Key('order_save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fill in the supplier for LAN 28.'), findsOneWidget);
+    await tester.tap(find.text('OK').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('order_supplier_1')), 'Test Fert');
+    await tester.tap(find.byKey(const Key('order_farm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Otherfarm').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order_save')));
+    await tester.pumpAndSettle();
+    expect([for (final o in repo.saved) '${o.supplier}|${o.kind}|${o.status}|${o.farmId}|${o.lines.map((l) => '${l.name} ${l.quantity} ${l.unit} ${l.pack}').join(';')}'], [
+      'Test Agro|quote|requested|f2|Testazox 250 SC 40.0 L 20 L',
+      'Test Fert|quote|requested|f2|LAN 28 1000.0 kg null',
+    ]);
+    data.set(orders: [...repo.saved]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: OrdersPage(data: data, farmId: 'f1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Q-0001  Request for quotation -- Test Agro'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('order_ordered_o1')));
+    await tester.pumpAndSettle();
+    expect((repo.saved.last.kind, repo.saved.last.status, repo.saved.last.supplier), ('order', 'ordered', 'Test Agro'));
+    final pdf = await (await buildOrderPdf(order: repo.saved.first, farmName: 'Otherfarm')).save();
+    expect(pdf.length, greaterThan(1000));
   });
 
   test('Spray fills: the Jacto tanks, the 200 L drum for knapsacks; the chemical per fill', () {

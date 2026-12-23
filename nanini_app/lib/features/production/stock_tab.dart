@@ -12,6 +12,7 @@ import '../hours/hours_payslip_preview.dart' show showPdfPreview;
 import '../hours/pdf_view_page.dart';
 import '../suppliers/suppliers_photo.dart' show photosToPdf;
 import '../../theme/nanini_theme.dart';
+import 'orders.dart';
 import 'production_data.dart';
 import 'production_models.dart';
 import 'production_pdf.dart';
@@ -78,6 +79,12 @@ class _StockTabState extends State<StockTab> {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: widget.farmName))),
             icon: const Icon(Icons.inventory_2_outlined),
             label: Text(kind == 'chemical' ? 'Chemicals' : 'Fertilizers'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('stock_orders'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrdersPage(data: data, farmId: widget.farmId))),
+            icon: const Icon(Icons.request_quote_outlined),
+            label: const Text('Quotations & orders'),
           ),
           OutlinedButton.icon(
             onPressed: () => runOnce('production.stock_pdf', () async {

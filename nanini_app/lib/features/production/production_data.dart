@@ -36,6 +36,9 @@ class ProductionData extends ChangeNotifier {
   /// The kept copies of the crops' spray reports
   /// (docs/sql/production_spray_reports.sql).
   List<SprayReportCopy> sprayReports = [];
+
+  /// Quotations and orders (docs/sql/production_orders.sql).
+  List<AgroOrder> orders = [];
   Object? error;
   bool loaded = false;
 
@@ -73,6 +76,10 @@ class ProductionData extends ChangeNotifier {
       sprayGuide = v;
       notifyListeners();
     }, onError: (Object _) {}));
+    _subs.add(repo.watchOrders().listen((v) {
+      orders = v;
+      notifyListeners();
+    }, onError: (Object _) {}));
     _subs.add(repo.watchSprayReports().listen((v) {
       sprayReports = v;
       notifyListeners();
@@ -100,6 +107,7 @@ class ProductionData extends ChangeNotifier {
     List<AgroInstruction>? instructions,
     List<SprayGuideLine>? sprayGuide,
     List<SprayReportCopy>? sprayReports,
+    List<AgroOrder>? orders,
   }) {
     this.farms = farms ?? this.farms;
     this.employees = employees ?? this.employees;
@@ -111,6 +119,7 @@ class ProductionData extends ChangeNotifier {
     this.instructions = instructions ?? this.instructions;
     this.sprayGuide = sprayGuide ?? this.sprayGuide;
     this.sprayReports = sprayReports ?? this.sprayReports;
+    this.orders = orders ?? this.orders;
     loaded = true;
     notifyListeners();
   }

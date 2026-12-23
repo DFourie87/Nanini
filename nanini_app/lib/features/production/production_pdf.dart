@@ -20,6 +20,8 @@ class ProductionDocs {
 const _ink = PdfColors.black;
 final _muted = PdfColor.fromInt(0xFF6B6B6B);
 final _shade = PdfColor.fromInt(0xFFE6E6E6);
+final _rust = PdfColor.fromInt(0xFFEC1F24); // the letterhead red
+final _rustDark = PdfColor.fromInt(0xFFC41A1E);
 
 Future<pw.MemoryImage> _logo() async => pw.MemoryImage((await rootBundle.load('assets/images/hub-logo-print.png')).buffer.asUint8List());
 
@@ -526,3 +528,68 @@ Future<pw.Document> buildApprovedChemicals({required ProductionData data, requir
   return doc;
 }
 
+
+/// A request for quotation or an order to one supplier: who it's from,
+/// the farm to deliver to, and each product with its pack size and
+/// quantity.
+Future<pw.Document> buildOrderPdf({required AgroOrder order, required String farmName}) async {
+  final doc = pw.Document();
+  final logo = await _logo();
+  final quote = order.isQuote;
+  pw.Widget field(String k, String v) => pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 3),
+        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.SizedBox(width: 80, child: _t(k, size: 9, bold: true)),
+          pw.Expanded(child: _t(v, size: 10)),
+        ]),
+      );
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    margin: const pw.EdgeInsets.fromLTRB(32, 28, 32, 28),
+    header: (ctx) => pw.Column(children: [
+      pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+        pw.Image(logo, height: 48),
+        pw.SizedBox(width: 14),
+        pw.Expanded(
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            _t(quote ? 'REQUEST FOR QUOTATION' : 'ORDER', size: 18, bold: true, color: _rustDark),
+            _t('Nanini Boerdery  -  NANINI 121 CC', size: 10, color: _muted),
+          ]),
+        ),
+        pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+          _t(order.number, size: 13, bold: true),
+          _t(fmtDateDisplay(order.madeOn ?? todayStr()), size: 9, color: _muted),
+        ]),
+      ]),
+      pw.SizedBox(height: 8),
+      pw.Container(height: 3, color: _rust),
+      pw.SizedBox(height: 10),
+    ]),
+    footer: (ctx) => pw.Align(alignment: pw.Alignment.centerRight, child: _t('Page ${ctx.pageNumber} of ${ctx.pagesCount}', size: 7, color: _muted)),
+    build: (ctx) => [
+      field('To', order.supplier),
+      field('From', 'Nanini Boerdery (NANINI 121 CC)'),
+      field('Deliver to', farmName),
+      pw.SizedBox(height: 10),
+      pw.Table(
+        border: pw.TableBorder.all(color: _ink, width: 0.6),
+        columnWidths: const {0: pw.FixedColumnWidth(22), 1: pw.FlexColumnWidth(2.4), 2: pw.FlexColumnWidth(2.2), 3: pw.FlexColumnWidth(1.2), 4: pw.FlexColumnWidth(1.1)},
+        children: [
+          pw.TableRow(decoration: pw.BoxDecoration(color: _shade), children: [for (final h in ['#', 'Product', 'Active ingredient', 'Pack size', 'Quantity']) _head(h)]),
+          for (final (i, l) in order.lines.indexed)
+            pw.TableRow(children: [
+              _cell('${i + 1}', center: true, size: 9),
+              _cell(l.name, bold: true, size: 9),
+              _cell(l.active ?? '', size: 9),
+              _cell(l.pack ?? '', size: 9),
+              _cell(fmtQty(l.quantity, l.unit), bold: true, size: 9),
+            ]),
+        ],
+      ),
+      if ((order.notes ?? '').trim().isNotEmpty) ...[pw.SizedBox(height: 10), field('Notes', order.notes!.trim())],
+      pw.SizedBox(height: 14),
+      _t(quote ? 'Please send your quotation for the above.' : 'Please deliver the above.', size: 10),
+    ],
+  ));
+  return doc;
+}

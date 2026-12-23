@@ -1003,6 +1003,130 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
   return null;
 }
 
+/// A product on a quotation or order: as it was asked for.
+class OrderLine {
+  OrderLine({required this.productId, required this.name, required this.quantity, required this.unit, this.active, this.pack});
+  final String productId;
+  final String name;
+  final String? active;
+  final double quantity;
+  final String unit;
+
+  /// e.g. "20 L", "50 kg bags".
+  final String? pack;
+
+  factory OrderLine.fromJson(Map<String, dynamic> j) => OrderLine(
+        productId: j['product_id'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        active: j['active'] as String?,
+        quantity: (j['quantity'] as num?)?.toDouble() ?? 0,
+        unit: j['unit'] as String? ?? '',
+        pack: j['pack'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {'product_id': productId, 'name': name, 'active': active, 'quantity': quantity, 'unit': unit, 'pack': pack};
+}
+
+/// A request for quotation ('quote') or an order ('order') to one
+/// supplier, delivered to [farmId]: requested -> ordered -> received.
+class AgroOrder {
+  AgroOrder({required this.id, required this.kind, required this.supplier, required this.farmId, required this.lines, this.no, this.status = 'requested', this.notes, this.madeOn, this.orderedOn, this.receivedOn});
+  final String id;
+  final int? no;
+  final String kind;
+  final String status;
+  final String supplier;
+  final String farmId;
+  final List<OrderLine> lines;
+  final String? notes;
+  final String? madeOn;
+  final String? orderedOn;
+  final String? receivedOn;
+
+  bool get isQuote => kind == 'quote';
+  String get title => isQuote ? 'Request for quotation' : 'Order';
+  String get number => no == null ? '' : '${isQuote ? 'Q' : 'O'}-${no.toString().padLeft(4, '0')}';
+  static String statusLabel(String s) => switch (s) { 'ordered' => 'Ordered', 'received' => 'Received', _ => 'Quotation requested' };
+
+  factory AgroOrder.fromJson(Map<String, dynamic> j) => AgroOrder(
+        id: j['id'] as String,
+        no: (j['no'] as num?)?.toInt(),
+        kind: j['kind'] as String? ?? 'quote',
+        status: j['status'] as String? ?? 'requested',
+        supplier: j['supplier'] as String? ?? '',
+        farmId: j['farm_id'] as String,
+        lines: [for (final l in (j['lines'] as List?) ?? const []) if (l is Map) OrderLine.fromJson(Map<String, dynamic>.from(l))],
+        notes: j['notes'] as String?,
+        madeOn: j['made_on'] as String?,
+        orderedOn: j['ordered_on'] as String?,
+        receivedOn: j['received_on'] as String?,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'kind': kind,
+        'status': status,
+        'supplier': supplier,
+        'farm_id': farmId,
+        'lines': [for (final l in lines) l.toJson()],
+        'notes': notes,
+        if (madeOn != null) 'made_on': madeOn,
+        'ordered_on': orderedOn,
+        'received_on': receivedOn,
+      };
+
+  AgroOrder moved(String status, String day) => AgroOrder(
+        id: id,
+        no: no,
+        kind: status == 'requested' ? kind : 'order',
+        status: status,
+        supplier: supplier,
+        farmId: farmId,
+        lines: lines,
+        notes: notes,
+        madeOn: madeOn,
+        orderedOn: status == 'ordered' ? day : orderedOn,
+        receivedOn: status == 'received' ? day : receivedOn,
+      );
+}
+
+/// Where [p] was last bought (its pack sizes too): the latest of its
+/// invoice price ("Laeveld Agrochem invoice ...") and the deliveries captured;
+/// else the supplier it first came from. (supplier, date or null).
+(String, String?)? lastPurchase(AgroProduct p, Iterable<AgroProduct> products, List<StockMove> moves) {
+  final ids = p.isChemical ? packIds(p, products) : {p.id};
+  final seen = <(String, String?)>[];
+  for (final x in products.where((x) => ids.contains(x.id))) {
+    final from = (x.priceSource ?? '').split(RegExp(r'\s+invoice\b', caseSensitive: false)).first.trim();
+    if (from.isNotEmpty && x.priceDate != null) seen.add((from, x.priceDate));
+  }
+  for (final m in moves) {
+    if (m.kind == 'received' && ids.contains(m.productId) && (m.supplier ?? '').trim().isNotEmpty) seen.add((m.supplier!.trim(), m.date));
+  }
+  if (seen.isEmpty) return (p.supplier ?? '').trim().isEmpty ? null : (p.supplier!.trim(), null);
+  seen.sort((a, b) => (b.$2 ?? '').compareTo(a.$2 ?? ''));
+  return seen.first;
+}
+
+/// The active ingredient(s) without amounts or units: "Azoxystrobin 250
+/// g/L" -> {azoxystrobin}. Empty: not known.
+Set<String> activeKey(String? active) => {
+      for (final w in (active ?? '').toLowerCase().split(RegExp(r'[^a-z]+')))
+        if (w.length >= 4 && !const {'with', 'and', 'plus', 'liter', 'litre', 'gram', 'grams', 'w/v', 'w/w'}.contains(w)) w,
+    };
+
+/// The other chemicals with the same active ingredient(s) as [p] (one per
+/// product, pack sizes together), name order.
+List<AgroProduct> sameActive(AgroProduct p, Iterable<AgroProduct> products) {
+  final key = activeKey(p.activeIngredient);
+  if (!p.isChemical || key.isEmpty) return const [];
+  final mine = packIds(p, products);
+  final seen = <String>{};
+  return [
+    for (final x in products.toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())))
+      if (x.isChemical && x.active && !mine.contains(x.id) && activeKey(x.activeIngredient).length == key.length && activeKey(x.activeIngredient).containsAll(key) && seen.add(shedName(x.name).toLowerCase())) x,
+  ];
+}
+
 /// A kept copy of a crop's spray report (made when its last harvest date
 /// was entered): 'actual' (every spray) or 'globalgap' (only the chemicals
 /// on the buyer's guide).

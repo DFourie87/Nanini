@@ -29,6 +29,17 @@ class ProductionRepository {
   Stream<List<AgroInstruction>> watchInstructions() =>
       watchAllRows('agro_instructions', orderBy: 'planned_on').map((r) => r.map(AgroInstruction.fromJson).toList());
 
+  Stream<List<AgroOrder>> watchOrders() => watchAllRows('agro_orders', orderBy: 'made_on').map((r) => r.map(AgroOrder.fromJson).toList());
+
+  /// Saves [o]: new (no id) -> its id and number.
+  Future<AgroOrder> saveOrder(AgroOrder o) async {
+    if (o.id.isEmpty) return AgroOrder.fromJson(await sb.from('agro_orders').insert(o.toRow()).select().single());
+    await sb.from('agro_orders').update(o.toRow()).eq('id', o.id);
+    return o;
+  }
+
+  Future<void> deleteOrder(String id) => sb.from('agro_orders').delete().eq('id', id);
+
   static const sprayReportBucket = 'spray-reports';
 
   Stream<List<SprayReportCopy>> watchSprayReports() =>
