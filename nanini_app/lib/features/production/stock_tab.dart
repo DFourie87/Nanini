@@ -619,6 +619,7 @@ class _ProductFormState extends State<_ProductForm> {
   late final price = TextEditingController(text: widget.existing?.price == null ? '' : widget.existing!.price!.toStringAsFixed(2));
   late bool foliar = widget.existing?.isFoliarFeed ?? false;
   late String? chemType = widget.existing?.chemType;
+  late String? globalGapAs = widget.existing?.globalGapAs;
   late bool inShed = widget.existing?.inShed ?? true;
   late final other = {for (final e in AgroProduct.otherElements) e: TextEditingController(text: _pct(widget.existing?.elements[e]))};
   static String _pct(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
@@ -652,6 +653,22 @@ class _ProductFormState extends State<_ProductForm> {
                     chemType = v;
                     if (v == 'foliar') foliar = true;
                   }),
+                ),
+                const SizedBox(height: 12),
+                // Sprayed in place of a chemical on the buyer's guide (same
+                // active ingredient): shown as that one for GLOBAL GAP.
+                DropdownButtonFormField<String?>(
+                  key: const Key('product_globalgap_as'),
+                  isExpanded: true,
+                  initialValue: globalGapAs,
+                  decoration: const InputDecoration(labelText: 'GLOBAL GAP spray report: show it as (same active ingredient, on the guide)'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Itself')),
+                    for (final x in widget.data.products.where((x) => x.isChemical && x.id != widget.existing?.id && (x.active || x.id == globalGapAs)).toList()
+                      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())))
+                      DropdownMenuItem(value: x.id, child: Text([x.name, if ((x.activeIngredient ?? '').isNotEmpty) x.activeIngredient!].join(' -- '), overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => globalGapAs = v),
                 ),
                 const SizedBox(height: 12),
                 TextField(controller: ingredient, decoration: const InputDecoration(labelText: 'Active ingredient(s) / beneficial organism')),
@@ -805,6 +822,8 @@ class _ProductFormState extends State<_ProductForm> {
                         manufacturerColumn: widget.existing?.manufacturerColumn ?? false,
                         chemType: chem ? chemType : null,
                         chemTypeColumn: widget.existing?.chemTypeColumn ?? false,
+                        globalGapAs: chem ? globalGapAs : null,
+                        globalGapAsColumn: widget.existing?.globalGapAsColumn ?? false,
                         registrationNo: t(reg),
                         unit: unit,
                         phiDays: chem ? int.tryParse(phi.text.trim()) : null,

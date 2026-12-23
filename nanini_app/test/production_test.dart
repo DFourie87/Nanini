@@ -19,6 +19,7 @@ import 'package:nanini_app/features/production/production_models.dart';
 import 'package:nanini_app/features/production/instruction_pdf.dart';
 import 'package:nanini_app/features/production/production_pdf.dart';
 import 'package:nanini_app/features/production/production_repository.dart';
+import 'package:nanini_app/features/production/spray_reports.dart';
 import 'package:nanini_app/features/production/stock_tab.dart';
 import 'package:nanini_app/theme/nanini_theme.dart';
 import 'package:provider/provider.dart';
@@ -97,6 +98,12 @@ class _InstructionRepo extends ProductionRepository {
   final saved = <AgroInstruction>[];
   @override
   Future<void> saveInstruction(AgroInstruction i) async => saved.add(i);
+}
+
+class _ReportRepo extends ProductionRepository {
+  final kept = <(SprayReportCopy, int)>[];
+  @override
+  Future<void> keepSprayReport(SprayReportCopy c, Uint8List pdf) async => kept.add((c, pdf.length));
 }
 
 AgroInstruction _instruction({String id = 'i1', String status = 'open'}) => AgroInstruction(
@@ -882,6 +889,84 @@ void instructionTests() {
     expect(find.text('Not on the Test Guide -- banned for GLOBAL GAP'), findsOneWidget);
     final pdf = await (await buildInstructionPdf(data: data, instruction: i, farmName: 'Testfarm')).save();
     expect(pdf.length, greaterThan(1000));
+  });
+
+  test('A crop\'s spray report: its sprays from planting to the last harvest; GLOBAL GAP only the guide\'s chemicals, Prime shown as Sorba', () {
+    final crop = Planting(id: 'pl1', blockId: 'b1', crop: 'Peppadew', plantedOn: '2026-09-01', harvestEnd: '2026-12-20');
+    final apps = [
+      _spray(id: 'a1', date: '2026-10-01'),
+      _spray(id: 'a2', date: '2026-11-01').withProducts([AppProduct(applicationId: 'a2', productId: 'c2', quantity: 1)]),
+      AgroApplication(id: 'a3', kind: 'spray', farmId: 'f1', blockId: 'b1', date: '2026-11-15', products: [AppProduct(applicationId: 'a3', productId: 'pr', quantity: 0.5)]), // no crop given, in the period
+      AgroApplication(id: 'a4', kind: 'spray', farmId: 'f1', blockId: 'b1', date: '2026-08-01', products: const []), // before planting
+      AgroApplication(id: 'a5', kind: 'spray', farmId: 'f1', blockId: 'b1', plantingId: 'pl9', date: '2026-11-01', products: const []), // another crop
+      AgroApplication(id: 'a6', kind: 'fertilizer', farmId: 'f1', blockId: 'b1', plantingId: 'pl1', date: '2026-11-01', products: const []),
+    ];
+    expect([for (final a in plantingSprays(apps, crop, '2026-12-31')) a.id], ['a1', 'a2', 'a3']);
+    expect(sprayReportPeriod(crop, '2026-12-31'), ('2026-09-01', '2026-12-20'));
+    expect(sprayReportPeriod(Planting(id: 'x', blockId: 'b1', crop: 'Peppadew', plantedOn: '2026-09-01'), '2026-12-31'), ('2026-09-01', '2026-12-31'));
+    final products = {
+      for (final p in [
+        ..._products,
+        AgroProduct(id: 'pr', kind: 'chemical', name: 'Testprime 50 EC', activeIngredient: 'lufenuron', globalGapAs: 'so'),
+        AgroProduct(id: 'so', kind: 'chemical', name: 'Testsorba 50 EC', activeIngredient: 'lufenuron'),
+      ])
+        p.id: p,
+    };
+    final guide = [SprayGuideLine(id: 'g', guide: 'Test Guide', farmId: 'f1', crops: const ['peppadew'], products: 'Testacide')];
+    final gg = onGuideOnly(plantingSprays(apps, crop, '2026-12-31'), guide, products);
+    // a1 Testacide (on the guide); a2 Weedaway only: left out; a3 Testprime shown as Testsorba.
+    expect([for (final a in gg) '${a.id}:${a.products.map((l) => l.productId).join(',')}'], ['a1:c1', 'a3:so']);
+    expect(gg.last.products.single.quantity, 0.5);
+    expect(AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'X', 'globalgap_as': 'so'}).toRow()['globalgap_as'], 'so');
+    expect(AgroProduct.fromJson({'id': 'x', 'kind': 'chemical', 'name': 'X'}).toRow().containsKey('globalgap_as'), isFalse);
+  });
+
+  testWidgets('Spray reports: Doornbult has the actual and the GLOBAL GAP one; an ended crop keeps a copy of each', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _ReportRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Doornbult')],
+        employees: const [],
+        blocks: _blocks,
+        plantings: [
+          Planting(id: 'pl1', blockId: 'b1', crop: 'Peppadew', plantedOn: '2026-09-01', harvestEnd: '2026-12-20'),
+          Planting(id: 'pl2', blockId: 'b2', crop: 'Potatoes', plantedOn: '2026-10-01'),
+        ],
+        products: _products,
+        applications: [_spray()],
+        sprayGuide: [SprayGuideLine(id: 'g', guide: 'Test Guide', farmId: 'f1', crops: const ['peppadew'], products: 'Testacide')],
+      );
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: SprayReportsPage(data: data, farmId: 'f1')));
+    await tester.pumpAndSettle();
+    // Still growing first: the potatoes (no guide) -- the actual report only.
+    expect(tester.getTopLeft(find.byKey(const Key('spray_reports_pl2'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('spray_reports_pl1'))).dy));
+    expect(find.byKey(const Key('spray_report_actual_pl2')), findsOneWidget);
+    expect(find.byKey(const Key('spray_report_globalgap_pl2')), findsNothing);
+    expect(find.byKey(const Key('spray_report_keep_pl2')), findsNothing);
+    // The peppadew: both, ended without a copy yet.
+    expect(find.text('Actual spray report'), findsNWidgets(2));
+    expect(find.byKey(const Key('spray_report_globalgap_pl1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('spray_report_keep_pl1')));
+    await tester.pumpAndSettle();
+    expect([for (final (c, _) in repo.kept) (c.kind, c.plantingId, c.periodFrom, c.periodTo, c.blockName)],
+        [('actual', 'pl1', '2026-09-01', '2026-12-20', 'Block 3'), ('globalgap', 'pl1', '2026-09-01', '2026-12-20', 'Block 3')]);
+    expect(repo.kept.every((k) => k.$2 > 1000), isTrue);
+    expect(repo.kept.last.$1.fileName, startsWith('globalgap-spray-report-block-3-peppadew-2026-12-20'));
+    // Kept: the copy is what opens.
+    data.set(sprayReports: [
+      for (final (c, _) in repo.kept)
+        SprayReportCopy(id: c.kind, farmId: 'f1', plantingId: 'pl1', kind: c.kind, blockName: c.blockName, crop: c.crop, periodTo: c.periodTo, path: 'x/${c.kind}.pdf', fileName: c.fileName),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('spray_report_keep_pl1')), findsNothing);
+    expect(find.text('GLOBAL GAP spray report (kept copy)'), findsOneWidget);
+    for (final gg in [false, true]) {
+      final pdf = await (await buildPlantingSprayReport(data: data, farmName: 'Doornbult', planting: data.plantings.first, globalGap: gg)).save();
+      expect(pdf.length, greaterThan(1000));
+    }
   });
 
   test('Spray fills: the Jacto tanks, the 200 L drum for knapsacks; the chemical per fill', () {

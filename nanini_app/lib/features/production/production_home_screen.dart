@@ -17,6 +17,7 @@ import 'production_data.dart';
 import 'production_models.dart';
 import 'instruction_pdf.dart';
 import 'production_pdf.dart';
+import 'spray_reports.dart';
 import 'stock_tab.dart';
 
 /// Production: per farm, the fields / blocks / nethouses on the map with
@@ -181,6 +182,14 @@ class _RegisterTabState extends State<RegisterTab> {
             icon: const Icon(Icons.print_outlined),
             label: Text(spray ? 'Print spraying record' : 'Print fertilizer record'),
           ),
+          // Each field / block and crop, from planting to the last harvest.
+          if (spray)
+            OutlinedButton.icon(
+              key: const Key('spray_reports'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SprayReportsPage(data: data, farmId: widget.farmId))),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Spray reports per field and crop'),
+            ),
         ]),
         InstructionsCard(data: data, farmId: widget.farmId, farmName: widget.farmName, kind: widget.kind),
         if (apps.isNotEmpty)

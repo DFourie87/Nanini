@@ -29,6 +29,20 @@ class ProductionRepository {
   Stream<List<AgroInstruction>> watchInstructions() =>
       watchAllRows('agro_instructions', orderBy: 'planned_on').map((r) => r.map(AgroInstruction.fromJson).toList());
 
+  static const sprayReportBucket = 'spray-reports';
+
+  Stream<List<SprayReportCopy>> watchSprayReports() =>
+      watchAllRows('agro_spray_reports', orderBy: 'period_to').map((r) => r.map(SprayReportCopy.fromJson).toList());
+
+  /// Keeps [pdf] as a copy of a crop's spray report ([c] without its path).
+  Future<void> keepSprayReport(SprayReportCopy c, Uint8List pdf) async {
+    final path = '${c.plantingId ?? c.blockId ?? c.farmId}/${const Uuid().v4()}.pdf';
+    await sb.storage.from(sprayReportBucket).uploadBinary(path, pdf, fileOptions: const FileOptions(contentType: 'application/pdf'));
+    await sb.from('agro_spray_reports').insert({...c.toRow(), 'path': path});
+  }
+
+  Future<Uint8List> downloadSprayReport(String path) => sb.storage.from(sprayReportBucket).download(path);
+
   Stream<List<SprayGuideLine>> watchSprayGuide() =>
       watchAllRows('agro_spray_guide', orderBy: 'sort').map((r) => r.map(SprayGuideLine.fromJson).toList());
 

@@ -616,7 +616,9 @@ class _ApplicationFormState extends State<ApplicationForm> {
           if (lines.length > 1) IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => lines.removeAt(i))),
           // The buyer's guide: its dose, or a red warning when not on it.
           if (p != null && _guide.isNotEmpty)
-            if (guideLineFor(p, _guide) case final g?)
+            if (data.productsById[p.globalGapAs] case final shownAs?)
+              Text('GLOBAL GAP spray report: shown as ${shownAs.name}', key: Key('app_guide_$i'), style: const TextStyle(color: NaniniColors.green, fontWeight: FontWeight.w700))
+            else if (guideLineFor(p, _guide) case final g?)
               Text('${g.guide}: ${g.dose ?? ''}', key: Key('app_guide_$i'), style: const TextStyle(color: NaniniColors.green, fontWeight: FontWeight.w700))
             else
               Text('Not on the ${_guide.first.guide} -- banned for GLOBAL GAP', key: Key('app_guide_$i'), style: const TextStyle(color: NaniniColors.red, fontWeight: FontWeight.w700)),

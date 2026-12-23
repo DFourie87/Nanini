@@ -197,6 +197,8 @@ class AgroProduct {
     this.manufacturerColumn = false,
     this.chemType,
     this.chemTypeColumn = false,
+    this.globalGapAs,
+    this.globalGapAsColumn = false,
     this.unit = 'L',
     this.phiDays,
     this.phiByCrop = const {},
@@ -248,6 +250,15 @@ class AgroProduct {
   /// The database has the chem_type column (docs/sql/production_chem_type.sql
   /// run): it is saved even when emptied.
   final bool chemTypeColumn;
+
+  /// A chemical sprayed in place of one on the buyer's guide (same active
+  /// ingredient): the GLOBAL GAP spray report shows that one's id instead
+  /// (Villa Prime -> Syngenta Sorba); the actual report shows this one.
+  final String? globalGapAs;
+
+  /// The database has the globalgap_as column
+  /// (docs/sql/production_globalgap_as.sql run).
+  final bool globalGapAsColumn;
 
   /// Its group in the chemical shed: [chemType], a chemical with elements
   /// and no type a foliar fertilizer, else null (not set).
@@ -374,6 +385,8 @@ class AgroProduct {
         manufacturerColumn: j.containsKey('manufacturer'),
         chemType: j['chem_type'] as String?,
         chemTypeColumn: j.containsKey('chem_type'),
+        globalGapAs: j['globalgap_as'] as String?,
+        globalGapAsColumn: j.containsKey('globalgap_as'),
         unit: j['unit'] as String? ?? 'L',
         phiDays: (j['phi_days'] as num?)?.toInt(),
         phiByCrop: {
@@ -411,6 +424,7 @@ class AgroProduct {
         'registration_no': registrationNo,
         if (manufacturerColumn || (manufacturer ?? '').isNotEmpty) 'manufacturer': manufacturer,
         if (chemTypeColumn || chemType != null) 'chem_type': chemType,
+        if (globalGapAsColumn || globalGapAs != null) 'globalgap_as': globalGapAs,
         'unit': unit,
         'phi_days': phiDays,
         // docs/sql/production_phi_by_crop.sql: until it's run, not sent.
@@ -988,6 +1002,85 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
   if ((area ?? 0) > 0) return (quantity / area!, '$unit/ha');
   return null;
 }
+
+/// A kept copy of a crop's spray report (made when its last harvest date
+/// was entered): 'actual' (every spray) or 'globalgap' (only the chemicals
+/// on the buyer's guide).
+class SprayReportCopy {
+  SprayReportCopy({required this.id, required this.farmId, required this.kind, required this.blockName, required this.crop, required this.periodTo, required this.path, required this.fileName, this.blockId, this.plantingId, this.periodFrom, this.createdAt});
+  final String id;
+  final String farmId;
+  final String? blockId;
+  final String? plantingId;
+  final String kind;
+  final String blockName;
+  final String crop;
+  final String? periodFrom;
+  final String periodTo;
+  final String path;
+  final String fileName;
+  final String? createdAt;
+
+  factory SprayReportCopy.fromJson(Map<String, dynamic> j) => SprayReportCopy(
+        id: j['id'] as String,
+        farmId: j['farm_id'] as String,
+        blockId: j['block_id'] as String?,
+        plantingId: j['planting_id'] as String?,
+        kind: j['kind'] as String? ?? 'actual',
+        blockName: j['block_name'] as String? ?? '',
+        crop: j['crop'] as String? ?? '',
+        periodFrom: j['period_from'] as String?,
+        periodTo: j['period_to'] as String,
+        path: j['path'] as String,
+        fileName: j['file_name'] as String? ?? 'spray-report.pdf',
+        createdAt: j['created_at'] as String?,
+      );
+
+  Map<String, dynamic> toRow() => {
+        'farm_id': farmId,
+        'block_id': blockId,
+        'planting_id': plantingId,
+        'kind': kind,
+        'block_name': blockName,
+        'crop': crop,
+        'period_from': periodFrom,
+        'period_to': periodTo,
+        'path': path,
+        'file_name': fileName,
+      };
+}
+
+/// A crop's spray report period: from planting to the last harvest (to
+/// [today] while it still grows).
+(String?, String) sprayReportPeriod(Planting p, String today) => (p.plantedOn, p.harvestEnd ?? today);
+
+/// The sprays of crop [p]: those recorded on it, and those on its block in
+/// its period with no crop given; date order.
+List<AgroApplication> plantingSprays(List<AgroApplication> apps, Planting p, String today) {
+  final (from, to) = sprayReportPeriod(p, today);
+  bool inPeriod(String d) => (from == null || d.compareTo(from) >= 0) && d.compareTo(to) <= 0;
+  return [
+    for (final a in apps)
+      if (a.isSpray && (a.plantingId == p.id || (a.plantingId == null && a.blockId == p.blockId && inPeriod(a.date)))) a,
+  ]..sort((a, b) => a.date.compareTo(b.date) != 0 ? a.date.compareTo(b.date) : (a.startTime ?? '').compareTo(b.startTime ?? ''));
+}
+
+/// For the GLOBAL GAP spray report: only the chemicals on the guide
+/// [guide] (a spray with none of them left out); a chemical set to be
+/// reported as another ([AgroProduct.globalGapAs]: Villa Prime -> Syngenta
+/// Sorba) is shown as that one.
+List<AgroApplication> onGuideOnly(List<AgroApplication> sprays, List<SprayGuideLine> guide, Map<String, AgroProduct> products) => [
+      for (final a in sprays)
+        if ([
+          for (final l in a.products)
+            if (products[l.productId] case final p?)
+              if (products[p.globalGapAs] case final shownAs?)
+                AppProduct(applicationId: l.applicationId, productId: shownAs.id, quantity: l.quantity, rate: l.rate, rateUnit: l.rateUnit, batchNo: l.batchNo)
+              else if (guideLineFor(p, guide) != null)
+                l,
+        ] case final keep when keep.isNotEmpty)
+          a.withProducts(keep),
+    ];
 
 /// A line of a buyer's spray guide for a crop on a farm (the Peppadew
 /// Plant Protection Guide on Doornbult): a chemical (by its names in the

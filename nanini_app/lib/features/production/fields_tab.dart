@@ -10,6 +10,7 @@ import 'application_form.dart';
 import 'farm_map.dart';
 import 'production_data.dart';
 import 'production_models.dart';
+import 'spray_reports.dart';
 
 /// A farm's fields, blocks and nethouses: the map, and the one tapped with
 /// its crops and applications beside it.
@@ -273,15 +274,15 @@ class _PlantingCard extends StatelessWidget {
 
   Future<void> _set(BuildContext context, String field) async {
     final d = await pickDate(context, initialDate: DateTime.now(), firstDate: DateTime(2015), lastDate: DateTime.now().add(const Duration(days: 365)),
-        helpText: switch (field) { 'planted' => 'Planted on', 'start' => 'Harvest started on', _ => 'Harvest ended on' });
+        helpText: switch (field) { 'planted' => 'Planted on', 'start' => 'Harvest started on', _ => 'Last harvested on' });
     if (d == null || !context.mounted) return;
     final s = toDateStr(d);
     final p = planting;
     if (field == 'start' && !await harvestAllowed(context, data, p.blockId, s)) return;
     if (!context.mounted) return;
-    await trySave(
-        context,
-        () => data.repo.savePlanting(Planting(
+    if (field == 'end' && !await _confirmEnd(context, data, p, s)) return;
+    if (!context.mounted) return;
+    final ended = Planting(
               id: p.id,
               blockId: p.blockId,
               crop: p.crop,
@@ -293,14 +294,17 @@ class _PlantingCard extends StatelessWidget {
               notes: p.notes,
               seedSource: p.seedSource,
               seedBatch: p.seedBatch,
-            )));
+            );
+    final ok = await trySave(context, () => data.repo.savePlanting(ended));
+    // The last harvest: the spray report ends, a copy is kept.
+    if (ok && field == 'end' && context.mounted) await endSprayReports(context, data, ended);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = planting;
     final days = p.daysIn(DateTime.now());
-    final next = switch (p.stage) { 'planned' => ('planted', 'Planted'), 'growing' => ('start', 'Harvest started'), 'harvesting' => ('end', 'Harvest ended'), _ => null };
+    final next = switch (p.stage) { 'planned' => ('planted', 'Planted'), 'growing' => ('start', 'Harvest started'), 'harvesting' => ('end', 'Last harvest'), _ => null };
     final colour = switch (p.stage) { 'harvesting' => NaniniColors.amber, 'done' => NaniniColors.muted, 'growing' => NaniniColors.green, _ => NaniniColors.muted };
     Widget step(String label, String? date, bool done) => Expanded(
           child: Column(children: [
@@ -331,20 +335,26 @@ class _PlantingCard extends StatelessWidget {
             Row(children: [
               step('Planted', p.plantedOn, p.plantedOn != null),
               step('Harvest started', p.harvestStart, p.harvestStart != null),
-              step('Harvest ended', p.harvestEnd, p.harvestEnd != null),
+              step('Last harvest', p.harvestEnd, p.harvestEnd != null),
             ]),
-            if (next != null) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonalIcon(
+            const SizedBox(height: 8),
+            Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
+              OutlinedButton.icon(
+                key: Key('planting_spray_report_${p.id}'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => SprayReportsPage(data: data, farmId: data.block(p.blockId)?.farmId ?? '', plantingId: p.id),
+                )),
+                icon: const Icon(Icons.description_outlined),
+                label: const Text('Spray report'),
+              ),
+              if (next != null)
+                FilledButton.tonalIcon(
                   key: Key('planting_next_${p.id}'),
                   onPressed: () => _set(context, next.$1),
                   icon: const Icon(Icons.event_available),
                   label: Text('${next.$2}…'),
                 ),
-              ),
-            ],
+            ]),
           ]),
         ),
       ),
@@ -546,7 +556,7 @@ class _PlantingFormState extends State<_PlantingForm> {
           const SizedBox(height: 12),
           _date('Planted', planted, (v) => planted = v),
           _date('Harvest started', start, (v) => start = v),
-          _date('Harvest ended', end, (v) => end = v),
+          _date('Last harvest (ends the spray report)', end, (v) => end = v),
           const SizedBox(height: 8),
           TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
         ]),
@@ -571,9 +581,11 @@ class _PlantingFormState extends State<_PlantingForm> {
             }
             if (start != null && start != e?.harvestStart && !await harvestAllowed(context, widget.data, widget.blockId, start!)) return;
             if (!context.mounted) return;
-            final ok = await trySave(
-                context,
-                () => widget.data.repo.savePlanting(Planting(
+            // The last harvest entered here: the spray report ends too.
+            final ending = e != null && e.harvestEnd == null && end != null;
+            if (ending && !await _confirmEnd(context, widget.data, e, end!)) return;
+            if (!context.mounted) return;
+            final saved = Planting(
                       id: e?.id ?? '',
                       blockId: widget.blockId,
                       crop: crop.text.trim(),
@@ -585,7 +597,9 @@ class _PlantingFormState extends State<_PlantingForm> {
                       notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
                       seedSource: seedSource.text.trim().isEmpty ? null : seedSource.text.trim(),
                       seedBatch: seedBatch.text.trim().isEmpty ? null : seedBatch.text.trim(),
-                    )));
+                    );
+            final ok = await trySave(context, () => widget.data.repo.savePlanting(saved));
+            if (ok && ending && context.mounted) await endSprayReports(context, widget.data, saved);
             if (ok && context.mounted) Navigator.pop(context);
           },
           child: const Text('Save'),
@@ -594,6 +608,15 @@ class _PlantingFormState extends State<_PlantingForm> {
     );
   }
 }
+
+/// The last harvest of [p] on [day]: no crop left on its block; its spray
+/// report ends and a copy is kept. True to go on.
+Future<bool> _confirmEnd(BuildContext context, ProductionData data, Planting p, String day) => confirmDialog(
+      context,
+      title: 'Last harvest ${fmtDateDisplay(day)}',
+      message: 'No ${p.label} left on ${data.block(p.blockId)?.name ?? 'the block'}. Its spray report ends on ${fmtDateDisplay(day)} and a copy is kept.',
+      confirmLabel: 'End and keep',
+    );
 
 /// GLOBALG.A.P.: no harvest inside a withholding period. When [day] is
 /// inside one on [blockId], says which spray and asks; true to go on.

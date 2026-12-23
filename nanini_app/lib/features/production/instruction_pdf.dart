@@ -214,14 +214,15 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
                 return pw.TableRow(children: [
                   () {
                     final g = p == null || guide.isEmpty ? null : guideLineFor(p, guide);
+                    final as = guide.isEmpty ? null : products[p?.globalGapAs];
                     return cell(
                       p == null ? '?' : (p.isChemical ? p.name : shedName(p.name)),
                       bold: true,
                       sub: [
                         if (spray && (p?.registrationNo ?? '').isNotEmpty) 'Reg. ${p!.registrationNo}',
-                        if (g != null) '${g.guide}: ${g.dose ?? ''}',
+                        if (as != null) 'GLOBAL GAP spray report: shown as ${as.name}' else if (g != null) '${g.guide}: ${g.dose ?? ''}',
                       ].join('\n'),
-                      warn: guide.isNotEmpty && g == null ? 'NOT ON THE ${guide.first.guide.toUpperCase()} -- banned for GLOBAL GAP' : null,
+                      warn: guide.isNotEmpty && g == null && as == null ? 'NOT ON THE ${guide.first.guide.toUpperCase()} -- banned for GLOBAL GAP' : null,
                     );
                   }(),
                   cell(spray ? (p?.activeIngredient ?? '') : (p?.nutrients ?? '')),

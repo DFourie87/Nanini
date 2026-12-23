@@ -166,8 +166,71 @@ String _times(AgroApplication a) => [a.startTime, a.endTime].whereType<String>()
 Future<pw.Document> buildSprayRegister({required ProductionData data, required String farmId, required String farmName, required String from, required String to}) async {
   final doc = pw.Document();
   final logo = await _logo();
-  final products = data.productsById;
   final groups = _groups(data, 'spray', farmId, from, to);
+  for (final ((block, planting), apps) in groups.isEmpty ? [((null, null), <AgroApplication>[])] : groups) {
+    _sprayPages(doc, logo, data,
+        farmName: farmName,
+        name: 'CHEMICAL SPRAYING RECORD',
+        globalGap: isGlobalGapFarm(farmName),
+        crop: planting?.label ?? (block == null ? '' : 'No crop'),
+        plantingCrop: planting?.crop,
+        blockName: block?.name ?? '',
+        right: _period(from, to),
+        apps: apps,
+        empty: 'No sprays on $farmName from ${_period(from, to)}.');
+  }
+  return doc;
+}
+
+/// Whether crop [p] on [farmName] has a GLOBAL GAP spray report too: a
+/// GLOBAL GAP farm (Doornbult) and a buyer's guide for the crop there.
+bool hasGlobalGapSprayReport(ProductionData data, String farmName, Planting p) =>
+    isGlobalGapFarm(farmName) && guideFor(data.sprayGuide, data.block(p.blockId)?.farmId ?? '', p.crop).isNotEmpty;
+
+/// The spray report of one field / block / nethouse and crop: every spray
+/// from planting to the last harvest (to today while it still grows). With
+/// [globalGap] (Doornbult): only the chemicals on the buyer's guide (the
+/// Peppadew Plant Protection Guide); else every spray -- on Doornbult
+/// called the actual spray report.
+Future<pw.Document> buildPlantingSprayReport({required ProductionData data, required String farmName, required Planting planting, bool globalGap = false, String? today}) async {
+  final doc = pw.Document();
+  final logo = await _logo();
+  final day = today ?? todayStr();
+  final block = data.block(planting.blockId);
+  final (from, to) = sprayReportPeriod(planting, day);
+  final guide = guideFor(data.sprayGuide, block?.farmId ?? '', planting.crop);
+  var apps = plantingSprays(data.applications, planting, day);
+  if (globalGap) apps = onGuideOnly(apps, guide, data.productsById);
+  final period = '${from == null ? 'Not planted yet' : 'Planted ${fmtDateDisplay(from)}'} to ${planting.harvestEnd == null ? 'today ${fmtDateDisplay(to)} (still growing)' : 'last harvest ${fmtDateDisplay(to)}'}';
+  final gg = isGlobalGapFarm(farmName);
+  _sprayPages(doc, logo, data,
+      farmName: farmName,
+      name: globalGap ? 'CHEMICAL SPRAYING RECORD' : (gg ? 'CHEMICAL SPRAYING RECORD -- ACTUAL' : 'CHEMICAL SPRAYING RECORD'),
+      globalGap: globalGap,
+      crop: planting.label,
+      plantingCrop: planting.crop,
+      blockName: block?.name ?? '',
+      right: period,
+      note: globalGap
+          ? 'Only the chemicals on the ${guide.isEmpty ? 'buyer\'s guide' : guide.first.guide}${guide.isEmpty || guide.first.revised == null ? '' : ' (revised ${guide.first.revised})'}.'
+          : (gg ? 'Every spray, as done.' : null),
+      apps: apps,
+      empty: 'No sprays on ${block?.name ?? 'this block'} for the ${planting.label}${globalGap ? ' with a chemical on the guide' : ''}.');
+  return doc;
+}
+
+void _sprayPages(pw.Document doc, pw.MemoryImage logo, ProductionData data,
+    {required String farmName,
+    required String name,
+    required bool globalGap,
+    required String crop,
+    required String? plantingCrop,
+    required String blockName,
+    required String right,
+    required List<AgroApplication> apps,
+    required String empty,
+    String? note}) {
+  final products = data.productsById;
   const widths = {
     0: pw.FlexColumnWidth(1.25),
     1: pw.FlexColumnWidth(1.25),
@@ -204,29 +267,27 @@ Future<pw.Document> buildSprayRegister({required ProductionData data, required S
         pw.SizedBox(height: 4),
         _signBox('REVISED BY:'),
       ]);
-  for (final ((block, planting), apps) in groups.isEmpty ? [((null, null), <AgroApplication>[])] : groups) {
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4.landscape,
-      margin: const pw.EdgeInsets.all(22),
-      header: (ctx) => pw.Column(children: [
-        _docBox(logo, docNo: ProductionDocs.spray, name: 'CHEMICAL SPRAYING RECORD', globalGap: isGlobalGapFarm(farmName)),
-        _subject([('CROP', planting?.label ?? (block == null ? '' : 'No crop')), ('BLOCK / ORCHARD NUMBER', block?.name ?? '')], right: _period(from, to)),
-      ]),
-      footer: (ctx) => _pageFoot(ctx, farmName, legend()),
-      build: (ctx) => [
-        if (apps.isEmpty)
-          _empty('No sprays on $farmName from ${_period(from, to)}.')
-        else
-          pw.Table(border: pw.TableBorder.all(color: _ink, width: 0.6), columnWidths: widths, children: [
-            header,
-            for (final a in apps)
-              for (final (i, l) in (a.products.isEmpty ? [AppProduct(applicationId: a.id, productId: '', quantity: 0)] : a.products).indexed)
-                _sprayRow(a, l, products[l.productId], first: i == 0, products: products, crop: planting?.crop),
-          ]),
-      ],
-    ));
-  }
-  return doc;
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4.landscape,
+    margin: const pw.EdgeInsets.all(22),
+    header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+      _docBox(logo, docNo: ProductionDocs.spray, name: name, globalGap: globalGap),
+      _subject([('CROP', crop), ('BLOCK / ORCHARD NUMBER', blockName)], right: right),
+      if (note != null) pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4), child: _t(note, size: 8, bold: true)),
+    ]),
+    footer: (ctx) => _pageFoot(ctx, farmName, legend()),
+    build: (ctx) => [
+      if (apps.isEmpty)
+        _empty(empty)
+      else
+        pw.Table(border: pw.TableBorder.all(color: _ink, width: 0.6), columnWidths: widths, children: [
+          header,
+          for (final a in apps)
+            for (final (i, l) in (a.products.isEmpty ? [AppProduct(applicationId: a.id, productId: '', quantity: 0)] : a.products).indexed)
+              _sprayRow(a, l, products[l.productId], first: i == 0, products: products, crop: plantingCrop),
+        ]),
+    ],
+  ));
 }
 
 pw.TableRow _sprayRow(AgroApplication a, AppProduct l, AgroProduct? p, {required bool first, required Map<String, AgroProduct> products, String? crop}) {
