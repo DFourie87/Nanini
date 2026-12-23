@@ -12,6 +12,7 @@ import '../hours/hours_payslip_preview.dart' show showPdfPreview;
 import '../hours/pdf_view_page.dart';
 import '../suppliers/suppliers_photo.dart' show photosToPdf;
 import '../../theme/nanini_theme.dart';
+import 'label_uses.dart';
 import 'orders.dart';
 import 'production_data.dart';
 import 'production_models.dart';
@@ -144,6 +145,9 @@ class _StockTabState extends State<StockTab> {
                     // tile's button); a fertilizer: its stock card.
                     onTap: r.product.isChemical ? () => openChemicalLabel(context, data, widget.farmId, r.product) : () => _openCard(r.product),
                     onStockCard: r.product.isChemical ? () => _openCard(r.product) : null,
+                    onRates: labelUsesFor(r.product, data.products, data.labelUses).isEmpty
+                        ? null
+                        : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LabelUsesPage(data: data, product: r.product))),
                   ),
                 ),
             ]),
@@ -155,9 +159,12 @@ class _StockTabState extends State<StockTab> {
 }
 
 class _StockCardTile extends StatelessWidget {
-  const _StockCardTile({required this.row, required this.onTap, this.onStockCard});
+  const _StockCardTile({required this.row, required this.onTap, this.onStockCard, this.onRates});
   final ShedStock row;
   final VoidCallback onTap;
+
+  /// Opens what the label registers it for (when there is something).
+  final VoidCallback? onRates;
 
   /// Opens the stock card when a tap on the tile opens something else.
   final VoidCallback? onStockCard;
@@ -220,6 +227,11 @@ class _StockCardTile extends StatelessWidget {
                 ),
                 TextButton(key: Key('stock_card_${p.id}'), onPressed: onStockCard, child: const Text('Stock card')),
               ]),
+            if (onRates != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(key: Key('stock_rates_${p.id}'), onPressed: onRates, child: const Text('Label rates')),
+              ),
           ]),
         ),
       ),
@@ -587,6 +599,14 @@ class ProductsPage extends StatelessWidget {
                       if (!p.active) 'not used any more',
                     ].join(' · ')),
                     onTap: () => showProductForm(context, data, kind: kind, existing: p),
+                    trailing: labelUsesFor(p, data.products, data.labelUses).isEmpty
+                        ? null
+                        : IconButton(
+                            key: Key('product_rates_${p.id}'),
+                            tooltip: 'Label rates',
+                            icon: const Icon(Icons.list_alt_outlined),
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LabelUsesPage(data: data, product: p))),
+                          ),
                   ),
                 if (list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('None yet.', style: TextStyle(color: NaniniColors.muted))),
               ],

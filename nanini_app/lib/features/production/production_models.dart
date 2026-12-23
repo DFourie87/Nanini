@@ -1003,6 +1003,93 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
   return null;
 }
 
+/// What a chemical's label registers it for: on [crop], against [pest]
+/// (a pest, disease or weeds; "Foliar feed" for a foliar fertilizer), at
+/// [rateMin] to [rate] [rateUnit], lowest to highest as on the label.
+class LabelUse {
+  LabelUse({required this.id, required this.productId, required this.crop, required this.pest, this.rateMin, this.rate, this.rateUnit, this.remarks, this.sort = 0});
+  final String id;
+  final String productId;
+  final String crop;
+  final String pest;
+
+  /// The lowest rate on the label; null: one rate ([rate]).
+  final double? rateMin;
+
+  /// The highest rate on the label (the one filled in on an instruction).
+  final double? rate;
+
+  /// 'L/ha', 'L/100 L', 'kg/ha', 'kg/100 L' (the product's unit), or the
+  /// label's own ('mL/plant', 'g/100 m row', ...).
+  final String? rateUnit;
+  final String? remarks;
+  final int sort;
+
+  /// A rate the spray instruction can use: per ha (false) or per 100 L
+  /// water (true); null: another kind (per plant, per row, ...).
+  bool? get perWater => switch (rateUnit) { 'L/ha' || 'kg/ha' => false, 'L/100 L' || 'kg/100 L' => true, _ => null };
+
+  static String _n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  /// "0.15 - 0.2 L/100 L", or one rate.
+  String get rateText {
+    if (rate == null) return rateUnit ?? '';
+    final low = rateMin != null && rateMin! < rate! ? '${_n(rateMin!)} - ' : '';
+    return '$low${_n(rate!)} ${rateUnit ?? ''}'.trim();
+  }
+
+  factory LabelUse.fromJson(Map<String, dynamic> j) => LabelUse(
+        id: j['id'] as String,
+        productId: j['product_id'] as String,
+        crop: j['crop'] as String? ?? '',
+        pest: j['pest'] as String? ?? '',
+        rateMin: (j['rate_min'] as num?)?.toDouble(),
+        rate: (j['rate'] as num?)?.toDouble(),
+        rateUnit: j['rate_unit'] as String?,
+        remarks: j['remarks'] as String?,
+        sort: (j['sort'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// [p]'s label uses (its pack sizes' too), once each, in label order.
+List<LabelUse> labelUsesFor(AgroProduct p, Iterable<AgroProduct> products, List<LabelUse> uses) {
+  final ids = p.isChemical ? packIds(p, products) : {p.id};
+  final seen = <String>{};
+  return [
+    for (final u in uses.where((u) => ids.contains(u.productId)).toList()..sort((a, b) => a.sort.compareTo(b.sort)))
+      if (seen.add('${u.crop}|${u.pest}|${u.rateMin}|${u.rate}|${u.rateUnit}'.toLowerCase())) u,
+  ];
+}
+
+/// Crops a label may name otherwise: a Peppadew is a capsicum / pepper.
+const _cropKin = [
+  {'peppadew', 'piquante', 'capsicum', 'pepper', 'chilli', 'chillies', 'paprika'},
+  {'cabbage', 'crucifer', 'cruciferae', 'brassica', 'cauliflower', 'broccoli'},
+  {'cucurbit', 'pumpkin', 'butternut', 'squash', 'melon', 'watermelon', 'cucumber'},
+];
+
+Set<String> _cropWords(String s) => {
+      for (final w in s.toLowerCase().split(RegExp(r'[^a-z]+')))
+        if (w.length >= 3) w.endsWith('oes') ? w.substring(0, w.length - 2) : (w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w),
+    };
+
+/// The label uses for [crop] (a planting's crop, e.g. "Peppadew"): those
+/// naming it, or a crop of its kind, and those for all crops. Empty crop:
+/// all of them.
+List<LabelUse> labelUsesForCrop(List<LabelUse> uses, String? crop) {
+  final c = _cropWords(crop ?? '');
+  if (c.isEmpty) return uses;
+  final want = {...c};
+  for (final kin in _cropKin) {
+    final k = _cropWords(kin.join(' '));
+    if (k.any(c.contains)) want.addAll(k);
+  }
+  return [
+    for (final u in uses)
+      if (_cropWords(u.crop).any(want.contains) || u.crop.toLowerCase().startsWith('all crops')) u,
+  ];
+}
+
 /// A product on a quotation or order: as it was asked for.
 class OrderLine {
   OrderLine({required this.productId, required this.name, required this.quantity, required this.unit, this.active, this.pack});

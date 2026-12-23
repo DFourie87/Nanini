@@ -19,6 +19,7 @@ import 'package:nanini_app/features/production/production_data.dart';
 import 'package:nanini_app/features/production/production_home_screen.dart';
 import 'package:nanini_app/features/production/production_models.dart';
 import 'package:nanini_app/features/production/instruction_pdf.dart';
+import 'package:nanini_app/features/production/label_uses.dart';
 import 'package:nanini_app/features/production/production_pdf.dart';
 import 'package:nanini_app/features/production/production_repository.dart';
 import 'package:nanini_app/features/production/spray_reports.dart';
@@ -854,6 +855,97 @@ void instructionTests() {
     expect((i.id, i.status, i.kind, i.blockId, i.target, i.areaHa), ('', 'open', 'spray', 'b1', 'Aphids', 2.0));
     // 3 is the label rate per ha: 6 L for the 2 ha.
     expect((i.products.single.quantity, i.products.single.rate, i.products.single.rateUnit), (6.0, 3.0, 'L/ha'));
+  });
+
+  test('Label uses: per product (its pack sizes too), the range, per ha / per 100 L, for a crop and its kin', () {
+    LabelUse u(String id, String pid, String crop, String pest, double? lo, double hi, String unit, {int sort = 0}) =>
+        LabelUse(id: id, productId: pid, crop: crop, pest: pest, rateMin: lo, rate: hi, rateUnit: unit, sort: sort);
+    final uses = [
+      u('1', 'c1', 'Tomatoes', 'Whitefly', 0.2, 0.4, 'L/100 L', sort: 1),
+      u('2', 'c1', 'Capsicums', 'Aphids', null, 0.02, 'L/100 L', sort: 0),
+      u('3', 'c1', 'All crops', 'Surfactant', 0.015, 0.05, 'L/100 L', sort: 2),
+      u('4', 'c1', 'Potatoes', 'Late blight', 1, 1.5, 'L/ha', sort: 3),
+      u('5', 'c1', 'Apples', 'Woolly aphid', null, 0.5, 'g/tree', sort: 4),
+      u('6', 'c2', 'Maize', 'Weeds', 2, 3, 'L/ha'),
+    ];
+    final p = _products.first;
+    expect(labelUsesFor(p, _products, uses).map((x) => x.id), ['2', '1', '3', '4', '5']);
+    expect((uses[0].rateText, uses[1].rateText, uses[4].rateText), ('0.2 - 0.4 L/100 L', '0.02 L/100 L', '0.5 g/tree'));
+    expect((uses[0].perWater, uses[3].perWater, uses[4].perWater), (true, false, null));
+    // A Peppadew is a capsicum / pepper; all crops always.
+    expect(labelUsesForCrop(labelUsesFor(p, _products, uses), 'Peppadew').map((x) => x.id), ['2', '3']);
+    expect(labelUsesForCrop(uses, 'Tomato').map((x) => x.id), ['1', '3']);
+    expect(labelUsesForCrop(uses, null).length, 6);
+    final j = LabelUse.fromJson({'id': 'x', 'product_id': 'c1', 'crop': 'Beans', 'pest': 'Rust', 'rate_min': 1, 'rate': 2, 'rate_unit': 'L/ha'});
+    expect((j.rateMin, j.rate, j.rateText), (1.0, 2.0, '1 - 2 L/ha'));
+  });
+
+  testWidgets('Label rates: the shed tile opens them per crop; on a spray instruction the pest fills in the highest rate', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final uses = [
+      LabelUse(id: 'u1', productId: 'c1', crop: 'Peppers', pest: 'Thrips', rateMin: 0.15, rate: 0.2, rateUnit: 'L/100 L', remarks: 'Every 7 days'),
+      LabelUse(id: 'u2', productId: 'c1', crop: 'Peppers', pest: 'Leaf spot', rateMin: 1, rate: 1.5, rateUnit: 'L/ha', sort: 1),
+      LabelUse(id: 'u3', productId: 'c1', crop: 'Peppers', pest: 'Damping-off', rate: 2, rateUnit: 'mL/plant', sort: 2),
+      LabelUse(id: 'u4', productId: 'c1', crop: 'Wheat', pest: 'Rust', rate: 1, rateUnit: 'L/ha', sort: 3),
+    ];
+    final data = ProductionData(repo: _InstructionRepo(), listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Testfarm')],
+        employees: [Employee(id: 'e1', firstName: 'Anna', lastName: 'Test', farmId: 'f1')],
+        blocks: _blocks,
+        plantings: _plantings,
+        products: _products,
+        moves: [
+          StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10),
+          StockMove(id: 'm2', farmId: 'f1', productId: 'c2', date: '2026-12-01', kind: 'received', quantity: 10),
+        ],
+        labelUses: uses,
+      );
+    // The shed: only a chemical with rates has the button.
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: Scaffold(body: StockTab(data: data, farmId: 'f1', farmName: 'Testfarm'))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('stock_rates_c1')), findsOneWidget);
+    expect(find.byKey(const Key('stock_rates_c2')), findsNothing);
+    await tester.tap(find.byKey(const Key('stock_rates_c1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LabelUsesPage), findsOneWidget);
+    expect(find.byKey(const Key('label_crop_Peppers')), findsOneWidget);
+    expect(find.byKey(const Key('label_crop_Wheat')), findsOneWidget);
+    expect(find.text('0.15 - 0.2 L/100 L'), findsOneWidget);
+    expect(find.text('Every 7 days'), findsOneWidget);
+
+    // The spray instruction (block b1: Peppers): only the Peppers uses.
+    await tester.pumpWidget(MaterialApp(key: const Key('form'), theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'spray', farmId: 'f1', blockId: 'b1', asInstruction: true)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app_label_use_0')), findsNothing);
+    await tester.tap(find.byKey(const Key('app_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Testacide 500 SC').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_label_use_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Wheat: Rust'), findsNothing);
+    await tester.tap(find.text('Peppers: Thrips').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('app_qty_0'))).controller!.text, '0.2');
+    expect(tester.widget<DropdownButtonFormField<bool>>(find.byKey(const Key('app_rate_basis_0'))).initialValue, isTrue);
+    expect(find.text('Label: 0.15 - 0.2 L/100 L  (Every 7 days)'), findsOneWidget);
+    // Per ha.
+    await tester.tap(find.byKey(const Key('app_label_use_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Peppers: Leaf spot').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('app_qty_0'))).controller!.text, '1.5');
+    expect(find.text('Label: 1 - 1.5 L/ha'), findsOneWidget);
+    // Per plant: not a rate the form works with -- left to fill in.
+    await tester.tap(find.byKey(const Key('app_label_use_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Peppers: Damping-off').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('app_qty_0'))).controller!.text, '1.5');
+    expect(find.text('Label: 2 mL/plant -- fill in the rate'), findsOneWidget);
   });
 
   test('Spray guide: a chemical is on it by its name in the guide (the most words first); only for its farm and crop', () {

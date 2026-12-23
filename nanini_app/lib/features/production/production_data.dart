@@ -39,6 +39,9 @@ class ProductionData extends ChangeNotifier {
 
   /// Quotations and orders (docs/sql/production_orders.sql).
   List<AgroOrder> orders = [];
+
+  /// What each label registers the chemical for (docs/sql/production_label_uses.sql).
+  List<LabelUse> labelUses = [];
   Object? error;
   bool loaded = false;
 
@@ -76,6 +79,10 @@ class ProductionData extends ChangeNotifier {
       sprayGuide = v;
       notifyListeners();
     }, onError: (Object _) {}));
+    _subs.add(repo.watchLabelUses().listen((v) {
+      labelUses = v;
+      notifyListeners();
+    }, onError: (Object _) {}));
     _subs.add(repo.watchOrders().listen((v) {
       orders = v;
       notifyListeners();
@@ -108,6 +115,7 @@ class ProductionData extends ChangeNotifier {
     List<SprayGuideLine>? sprayGuide,
     List<SprayReportCopy>? sprayReports,
     List<AgroOrder>? orders,
+    List<LabelUse>? labelUses,
   }) {
     this.farms = farms ?? this.farms;
     this.employees = employees ?? this.employees;
@@ -120,6 +128,7 @@ class ProductionData extends ChangeNotifier {
     this.sprayGuide = sprayGuide ?? this.sprayGuide;
     this.sprayReports = sprayReports ?? this.sprayReports;
     this.orders = orders ?? this.orders;
+    this.labelUses = labelUses ?? this.labelUses;
     loaded = true;
     notifyListeners();
   }

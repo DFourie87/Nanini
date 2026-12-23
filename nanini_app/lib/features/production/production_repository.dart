@@ -29,6 +29,8 @@ class ProductionRepository {
   Stream<List<AgroInstruction>> watchInstructions() =>
       watchAllRows('agro_instructions', orderBy: 'planned_on').map((r) => r.map(AgroInstruction.fromJson).toList());
 
+  Stream<List<LabelUse>> watchLabelUses() => watchAllRows('agro_label_uses', orderBy: 'sort').map((r) => r.map(LabelUse.fromJson).toList());
+
   Stream<List<AgroOrder>> watchOrders() => watchAllRows('agro_orders', orderBy: 'made_on').map((r) => r.map(AgroOrder.fromJson).toList());
 
   /// Saves [o]: new (no id) -> its id and number.

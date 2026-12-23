@@ -58,6 +58,9 @@ class _Line {
   final TextEditingController qty;
   bool perWater;
   final TextEditingController batch;
+
+  /// The label's crop and pest picked (a spray instruction): fills the rate.
+  String? useId;
 }
 
 class _ApplicationFormState extends State<ApplicationForm> {
@@ -551,6 +554,42 @@ class _ApplicationFormState extends State<ApplicationForm> {
     ];
   }
 
+  /// The pests and diseases on [p]'s label for the planting's crop: picking
+  /// one fills in its rate (the highest of the label's range; per ha or per
+  /// 100 L water), which can still be changed.
+  List<Widget> _labelUse(int i, _Line l, AgroProduct p) {
+    final uses = labelUsesForCrop(labelUsesFor(p, data.products, data.labelUses), data.planting(plantingId)?.crop);
+    if (uses.isEmpty) return const [];
+    final u = uses.where((u) => u.id == l.useId).firstOrNull;
+    final fills = u != null && u.perWater != null && u.rate != null && (u.rateUnit ?? '').startsWith('${p.unit}/');
+    return [
+      SizedBox(
+        width: 300,
+        child: DropdownButtonFormField<String>(
+          key: Key('app_label_use_$i'),
+          isExpanded: true,
+          initialValue: u?.id,
+          decoration: const InputDecoration(labelText: 'Pest / disease (label)'),
+          items: [for (final x in uses) DropdownMenuItem(value: x.id, child: Text('${x.crop}: ${x.pest}', overflow: TextOverflow.ellipsis))],
+          onChanged: (v) => setState(() {
+            l.useId = v;
+            final x = uses.where((x) => x.id == v).firstOrNull;
+            if (x != null && x.perWater != null && x.rate != null && (x.rateUnit ?? '').startsWith('${p.unit}/')) {
+              l.qty.text = _n(x.rate!);
+              l.perWater = x.perWater!;
+            }
+          }),
+        ),
+      ),
+      if (u != null)
+        Text(
+          'Label: ${u.rateText}${fills ? '' : ' -- fill in the rate'}${(u.remarks ?? '').isEmpty ? '' : '  (${u.remarks})'}',
+          key: Key('app_label_rate_$i'),
+          style: const TextStyle(color: NaniniColors.muted),
+        ),
+    ];
+  }
+
   Widget _lineRow(int i, _Line l, List<AgroProduct> products, double? area) {
     final p = data.productsById[l.productId];
     final q = _total(l);
@@ -574,9 +613,13 @@ class _ApplicationFormState extends State<ApplicationForm> {
               initialValue: l.productId,
               decoration: InputDecoration(labelText: spray ? 'Chemical' : 'Fertilizer'),
               items: [for (final x in products) DropdownMenuItem(value: x.id, child: Text(x.name, overflow: TextOverflow.ellipsis))],
-              onChanged: (v) => setState(() => l.productId = v),
+              onChanged: (v) => setState(() {
+                l.productId = v;
+                l.useId = null;
+              }),
             ),
           ),
+          if (byRate && p != null) ..._labelUse(i, l, p),
           SizedBox(
             width: 140,
             child: TextField(
