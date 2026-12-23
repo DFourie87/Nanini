@@ -48,11 +48,15 @@ class ApplicationForm extends StatefulWidget {
 }
 
 class _Line {
-  _Line({this.productId, String qty = '', String batch = ''})
+  _Line({this.productId, String qty = '', String batch = '', this.perWater = false})
       : qty = TextEditingController(text: qty),
         batch = TextEditingController(text: batch);
   String? productId;
+
+  /// How much: on a spray instruction the rate from the label (per ha, or
+  /// per 100 L water when [perWater]); else the amount used.
   final TextEditingController qty;
+  bool perWater;
   final TextEditingController batch;
 }
 
@@ -60,6 +64,10 @@ class _ApplicationFormState extends State<ApplicationForm> {
   ProductionData get data => widget.data;
   bool get spray => widget.kind == 'spray';
   bool get instr => widget.asInstruction;
+
+  /// A spray instruction: the chemicals by their label rate, the totals and
+  /// the amount per tank / drum worked out.
+  bool get byRate => instr && spray;
 
   /// What the form starts from: the application or the instruction.
   late final AgroApplication? _base = widget.existing ?? widget.instruction?.toDraft();
@@ -84,8 +92,23 @@ class _ApplicationFormState extends State<ApplicationForm> {
   late final Set<int> safety = {...?_base?.safetyNumbers};
   late final List<_Line> lines = _base == null || _base.products.isEmpty
       ? [_Line()]
-      : [for (final l in _base.products) _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '')];
+      : [for (final l in _base.products) _startLine(l)];
   bool saving = false;
+
+  _Line _startLine(AppProduct l) {
+    if (!byRate) return _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '');
+    final perWater = (l.rateUnit ?? '').endsWith('/100 L');
+    final rate = l.rate ?? applicationRate(l.quantity, '', area: _base?.areaHa)?.$1;
+    return _Line(productId: l.productId, qty: rate == null ? '' : _n(double.parse(rate.toStringAsFixed(3))), perWater: perWater);
+  }
+
+  /// A line's total for the block: worked out from its rate on a spray
+  /// instruction (null: the area or water it needs is missing).
+  double? _total(_Line l) {
+    final v = parseNum(l.qty.text);
+    if (v == null || !byRate) return v;
+    return sprayTotal(v, perWater: l.perWater, areaHa: parseNum(area.text), waterL: parseNum(water.text));
+  }
 
   static String _n(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
 
@@ -119,8 +142,12 @@ class _ApplicationFormState extends State<ApplicationForm> {
     final unit = {for (final p in data.products) p.id: p.unit};
     final a = parseNum(area.text);
     for (final l in lines) {
-      final q = parseNum(l.qty.text);
+      final q = _total(l);
       if (l.productId == null || q == null || q <= 0) continue;
+      if (byRate) {
+        products.add(AppProduct(productId: l.productId!, quantity: q, rate: parseNum(l.qty.text), rateUnit: '${unit[l.productId] ?? 'L'}/${l.perWater ? '100 L' : 'ha'}'));
+        continue;
+      }
       final rate = applicationRate(q, unit[l.productId] ?? 'L', area: a);
       products.add(AppProduct(productId: l.productId!, quantity: q, rate: rate?.$1, rateUnit: rate?.$2, batchNo: l.batch.text.trim().isEmpty ? null : l.batch.text.trim()));
     }
@@ -171,6 +198,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
         if (a.products.isEmpty) 'a product and how much',
         if (spray && (a.target ?? '').isEmpty) 'the pest, disease or weed',
         if ((a.areaHa ?? 0) <= 0) 'the area (ha)',
+        if (byRate && (a.waterL ?? 0) <= 0 && lines.any((l) => l.perWater && (parseNum(l.qty.text) ?? 0) > 0)) 'the water (L), for the rates per 100 L',
       ];
       if (missing.isNotEmpty) {
         await showProblem(context, 'Fill in ${missing.join(', ')}.');
@@ -282,7 +310,23 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       const SizedBox(height: 8),
                       Wrap(spacing: 12, runSpacing: 12, children: [
                         SizedBox(width: 320, child: TextField(controller: target, decoration: const InputDecoration(labelText: 'Justification / reason (pest, disease, weed)', hintText: 'e.g. Early blight'))),
-                        SizedBox(width: 160, child: TextField(controller: water, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Water (L)'), onChanged: (_) => setState(() {}))),
+                        SizedBox(
+                            width: 160,
+                            child: TextField(
+                                key: const Key('app_water'),
+                                controller: water,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                decoration: InputDecoration(labelText: byRate ? 'Water, total (L)' : 'Water (L)'),
+                                onChanged: (_) => setState(() {}))),
+                        // How many tanks / 200 L drums that is.
+                        if (byRate && (parseNum(water.text) ?? 0) > 0)
+                          if (sprayFill(equipment.text) case final fill?)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 14),
+                              child: Text('= ${sprayFillsText(parseNum(water.text)!, fill)}', key: const Key('app_fills'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            )
+                          else
+                            const Padding(padding: EdgeInsets.only(top: 14), child: Text('Pick the sprayer to see the tanks / drums', style: TextStyle(color: NaniniColors.muted))),
                       ]),
                     ] else ...[
                       const SizedBox(height: 8),
@@ -505,9 +549,11 @@ class _ApplicationFormState extends State<ApplicationForm> {
 
   Widget _lineRow(int i, _Line l, List<AgroProduct> products, double? area) {
     final p = data.productsById[l.productId];
-    final q = parseNum(l.qty.text);
-    final rate = p == null || q == null ? null : applicationRate(q, p.unit, area: area);
-    final per100 = p == null || q == null || !spray ? null : applicationRate(q, p.unit, waterL: parseNum(water.text), perWater: true);
+    final q = _total(l);
+    final w = parseNum(water.text);
+    final rate = byRate || p == null || q == null ? null : applicationRate(q, p.unit, area: area);
+    final per100 = byRate || p == null || q == null || !spray ? null : applicationRate(q, p.unit, waterL: w, perWater: true);
+    final fill = byRate ? sprayFill(equipment.text) : null;
     final stock = p == null || !p.inShed ? null : _bookStock(p.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -533,10 +579,29 @@ class _ApplicationFormState extends State<ApplicationForm> {
               key: Key('app_qty_$i'),
               controller: l.qty,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Used (${p?.unit ?? 'L / kg'})'),
+              decoration: InputDecoration(labelText: byRate ? 'Label rate (${p?.unit ?? 'L / kg'})' : 'Used (${p?.unit ?? 'L / kg'})'),
               onChanged: (_) => setState(() {}),
             ),
           ),
+          if (byRate) ...[
+            SizedBox(
+              width: 170,
+              child: DropdownButtonFormField<bool>(
+                key: Key('app_rate_basis_$i'),
+                isExpanded: true,
+                initialValue: l.perWater,
+                decoration: const InputDecoration(labelText: 'Per'),
+                items: const [DropdownMenuItem(value: false, child: Text('per ha')), DropdownMenuItem(value: true, child: Text('per 100 L water'))],
+                onChanged: (v) => setState(() => l.perWater = v ?? false),
+              ),
+            ),
+            if ((parseNum(l.qty.text) ?? 0) > 0)
+              Chip(
+                key: Key('app_total_$i'),
+                label: Text(q == null ? (l.perWater ? 'Fill in the water for the total' : 'Fill in the area for the total') : 'Total: ${fmtQty(q, p?.unit ?? '')}'),
+              ),
+            if (q != null && q > 0 && fill != null && (w ?? 0) > 0) Chip(key: Key('app_per_fill_$i'), label: Text(sprayPerFillText(q, p?.unit ?? '', w!, fill))),
+          ],
           if (rate != null) Chip(label: Text('${fmtQty(rate.$1, rate.$2)}${per100 == null ? '' : '  ·  ${fmtQty(per100.$1, per100.$2)}'}')),
           if (p != null && q != null && q > 0)
             Text(p.price == null ? 'No price yet' : fmtRCents(q * p.price!),

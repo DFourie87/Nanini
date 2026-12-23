@@ -989,6 +989,58 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
   return null;
 }
 
+/// What the spray is mixed in, one fill at a time: the sprayer's tank (the
+/// litres in its name, "Jacto Coral AM14 Spray - 2000L"), or for knapsacks
+/// the 200 L drum the chemicals are mixed into. Null: not known.
+({double litres, String word})? sprayFill(String? equipment) {
+  final e = (equipment ?? '').toLowerCase();
+  if (e.isEmpty) return null;
+  if (e.contains('knapsack')) return (litres: 200, word: 'drum');
+  final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(l|lt|ltr|litres?|liters?)\b').allMatches(e).lastOrNull;
+  final l = m == null ? null : double.tryParse(m[1]!.replaceAll(',', '.'));
+  return l == null || l <= 0 ? null : (litres: l, word: 'tank');
+}
+
+/// [waterL] in fills of [size] L: the full ones and the litres of the
+/// last, part one (0: none).
+({int full, double rest}) sprayFills(double waterL, double size) {
+  final full = (waterL / size + 1e-9).floor();
+  final rest = waterL - full * size;
+  return (full: full, rest: rest < 0.5 ? 0 : rest);
+}
+
+/// "3 tanks of 2 000 L", "4 drums of 200 L + 1 of 100 L", "1 tank of 500 L".
+String sprayFillsText(double waterL, ({double litres, String word}) fill) {
+  final f = sprayFills(waterL, fill.litres);
+  return [
+    if (f.full > 0) '${f.full} ${fill.word}${f.full == 1 ? '' : 's'} of ${fmtQty(fill.litres, 'L')}',
+    if (f.rest > 0) f.full > 0 ? '1 of ${fmtQty(f.rest, 'L')}' : '1 ${fill.word} of ${fmtQty(f.rest, 'L')}',
+  ].join(' + ');
+}
+
+/// A spray instruction's chemical, from the label [rate] per ha
+/// ([perWater] false) or per 100 L water: the total for the block. Null
+/// when the area or the water it needs isn't there.
+double? sprayTotal(double rate, {required bool perWater, double? areaHa, double? waterL}) {
+  if (perWater) return (waterL ?? 0) > 0 ? rate * waterL! / 100 : null;
+  return (areaHa ?? 0) > 0 ? rate * areaHa! : null;
+}
+
+/// How much of a chemical goes into each fill: [total] spread over [waterL]
+/// -- "1.6 L" a full fill, and what the last, part one takes.
+({double perFull, double? last}) sprayPerFill(double total, double waterL, ({double litres, String word}) fill) {
+  final f = sprayFills(waterL, fill.litres);
+  return (perFull: total / waterL * fill.litres, last: f.rest > 0 && f.full > 0 ? total / waterL * f.rest : null);
+}
+
+/// "Per 2 000 L tank: 1.6 L" (+ "last 500 L: 0.4 L").
+String sprayPerFillText(double total, String unit, double waterL, ({double litres, String word}) fill) {
+  final f = sprayFills(waterL, fill.litres);
+  if (f.full == 0) return 'In the ${fill.word} (${fmtQty(waterL, 'L')}): ${fmtQty(total, unit)}';
+  final per = sprayPerFill(total, waterL, fill);
+  return 'Per ${fmtQty(fill.litres, 'L')} ${fill.word}: ${fmtQty(per.perFull, unit)}${per.last == null ? '' : '; the last ${fmtQty(f.rest, 'L')}: ${fmtQty(per.last, unit)}'}';
+}
+
 /// The first day the crop may be harvested after [app]: its (last) date
 /// plus the longest pre-harvest interval of its products for [crop] (null
 /// when none has one).

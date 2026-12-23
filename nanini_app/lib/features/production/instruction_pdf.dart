@@ -130,6 +130,8 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
   final area = i.areaHa ?? 0;
   final setup = !spray && i.method == 'Broadcast' && i.equipment == kViconRoM && area > 0;
   final pivot = pivotPlan(data, a);
+  // A spray: mixed one tank (or, for knapsacks, one 200 L drum) at a time.
+  final fill = spray && (i.waterL ?? 0) > 0 ? sprayFill(i.equipment) : null;
   final n = DateTime.now();
   final printed = '${fmtDateDisplay(toDateStr(n))} ${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
 
@@ -184,11 +186,20 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
       _section(spray ? 'What to spray' : 'What to put on', [
         pw.Table(
           border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line, width: 0.6), bottom: pw.BorderSide(color: _line, width: 0.6)),
-          columnWidths: const {0: pw.FlexColumnWidth(2.3), 1: pw.FlexColumnWidth(1.9), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(1.4), 4: pw.FlexColumnWidth(1.3)},
+          columnWidths: fill == null
+              ? const {0: pw.FlexColumnWidth(2.3), 1: pw.FlexColumnWidth(1.9), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(1.4), 4: pw.FlexColumnWidth(1.3)}
+              : const {0: pw.FlexColumnWidth(2.1), 1: pw.FlexColumnWidth(1.6), 2: pw.FlexColumnWidth(1.2), 3: pw.FlexColumnWidth(1.2), 4: pw.FlexColumnWidth(1.5), 5: pw.FlexColumnWidth(1.0)},
           children: [
             pw.TableRow(
               decoration: pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _rust, width: 1.5))),
-              children: [head(spray ? 'Chemical' : 'Fertilizer'), head(spray ? 'Active ingredient' : 'Nutrients'), head('Rate'), head('Total for the block'), head('Used')],
+              children: [
+                head(spray ? 'Chemical' : 'Fertilizer'),
+                head(spray ? 'Active ingredient' : 'Nutrients'),
+                head('Rate'),
+                head('Total for the block'),
+                if (fill != null) head('Per ${fmtQty(fill.litres, 'L')} ${fill.word}'),
+                head('Used'),
+              ],
             ),
             for (final l in i.products)
               () {
@@ -201,6 +212,14 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
                   cell(spray ? (p?.activeIngredient ?? '') : (p?.nutrients ?? '')),
                   cell([if (perWater != null) fmtQty(perWater.$1, perWater.$2), if (perHa != null) fmtQty(perHa.$1, perHa.$2)].join('\n')),
                   cell(fmtQty(l.quantity, unit), bold: true),
+                  if (fill != null)
+                    () {
+                      final f = sprayFills(i.waterL!, fill.litres);
+                      final per = sprayPerFill(l.quantity, i.waterL!, fill);
+                      return f.full == 0
+                          ? cell(fmtQty(l.quantity, unit), bold: true, sub: 'all in ${fmtQty(f.rest, 'L')}')
+                          : cell(fmtQty(per.perFull, unit), bold: true, sub: per.last == null ? null : 'last ${fmtQty(f.rest, 'L')}: ${fmtQty(per.last, unit)}');
+                    }(),
                   cell(''),
                 ]);
               }(),
@@ -212,7 +231,8 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
           (spray ? 'Reason (pest, disease, weed)' : 'Why', i.target ?? ''),
           if (!spray) ('How it goes on', i.method ?? ''),
           (spray ? 'Sprayer' : 'Spreader / equipment', i.equipment ?? ''),
-          if (spray) ('Water in the tank', i.waterL == null ? '' : fmtQty(i.waterL, 'L')),
+          if (spray) ('Water, total', i.waterL == null ? '' : fmtQty(i.waterL, 'L')),
+          if (fill != null) (fill.word == 'drum' ? 'Mix in' : 'Tanks', sprayFillsText(i.waterL!, fill)),
         ]),
         if (setup)
           pw.Container(

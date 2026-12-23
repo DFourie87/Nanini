@@ -833,7 +833,85 @@ void instructionTests() {
     await tester.pumpAndSettle();
     final i = repo.saved.single;
     expect((i.id, i.status, i.kind, i.blockId, i.target, i.areaHa), ('', 'open', 'spray', 'b1', 'Aphids', 2.0));
-    expect(i.products.single.quantity, 3);
+    // 3 is the label rate per ha: 6 L for the 2 ha.
+    expect((i.products.single.quantity, i.products.single.rate, i.products.single.rateUnit), (6.0, 3.0, 'L/ha'));
+  });
+
+  test('Spray fills: the Jacto tanks, the 200 L drum for knapsacks; the chemical per fill', () {
+    expect(sprayFill('Jacto Coral AM14 Spray - 2000L'), (litres: 2000.0, word: 'tank'));
+    expect(sprayFill('Jacto Condor M12 Spray - 800L'), (litres: 800.0, word: 'tank'));
+    expect(sprayFill('Knapsack - 16L'), (litres: 200.0, word: 'drum'));
+    expect(sprayFill(null), isNull);
+    expect(sprayFill('Some sprayer'), isNull);
+    const jacto = (litres: 2000.0, word: 'tank');
+    const drum = (litres: 200.0, word: 'drum');
+    // A pivot: 12.3 ha, 3 tanks of 2000 L.
+    expect(sprayFillsText(6000, jacto), '3 tanks of 2000 L');
+    expect(sprayFillsText(6500, jacto), '3 tanks of 2000 L + 1 of 500 L');
+    expect(sprayFillsText(500, jacto), '1 tank of 500 L');
+    expect(sprayFillsText(800, drum), '4 drums of 200 L');
+    expect(sprayTotal(0.5, perWater: false, areaHa: 12.3), closeTo(6.15, 1e-9));
+    expect(sprayTotal(0.2, perWater: true, waterL: 6000), closeTo(12, 1e-9));
+    expect(sprayTotal(0.2, perWater: true), isNull);
+    expect(sprayTotal(0.5, perWater: false), isNull);
+    expect(sprayPerFillText(6.15, 'L', 6000, jacto), 'Per 2000 L tank: 2.05 L');
+    expect(sprayPerFillText(13, 'L', 6500, jacto), 'Per 2000 L tank: 4 L; the last 500 L: 1 L');
+    expect(sprayPerFillText(8, 'L', 800, drum), 'Per 200 L drum: 2 L');
+    expect(sprayPerFillText(1, 'L', 500, jacto), 'In the tank (500 L): 1 L');
+  });
+
+  testWidgets('Hub: a spray instruction from the label rate per 100 L -- the total, the tanks and per tank', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _InstructionRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Testfarm')],
+        employees: [Employee(id: 'e1', firstName: 'Anna', lastName: 'Test', farmId: 'f1')],
+        blocks: _blocks,
+        plantings: _plantings,
+        products: _products,
+      );
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'spray', farmId: 'f1', blockId: 'b1', asInstruction: true)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_product_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Testacide 500 SC').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('app_qty_0')), '0.2');
+    await tester.tap(find.byKey(const Key('app_rate_basis_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('per 100 L water').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Fill in the water for the total'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('app_water')), '6500');
+    await tester.pumpAndSettle();
+    expect(find.text('Total: 13 L'), findsOneWidget);
+    expect(find.text('Pick the sprayer to see the tanks / drums'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('app_equipment')));
+    await tester.tap(find.byKey(const Key('app_equipment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jacto Coral AM14 Spray - 2000L').last);
+    await tester.pumpAndSettle();
+    expect(find.text('= 3 tanks of 2000 L + 1 of 500 L'), findsOneWidget);
+    expect(find.text('Per 2000 L tank: 4 L; the last 500 L: 1 L'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Justification / reason (pest, disease, weed)'), 'Aphids');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app_save')));
+    await tester.pumpAndSettle();
+    final l = repo.saved.single.products.single;
+    expect(l.quantity, closeTo(13, 1e-9));
+    expect((l.rate, l.rateUnit), (0.2, 'L/100 L'));
+    expect(repo.saved.single.waterL, 6500);
+    // Opened again: the rate per 100 L, as typed.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(key: const Key('again'), data: data, kind: 'spray', farmId: 'f1', instruction: repo.saved.single, asInstruction: true)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('app_qty_0'))).controller!.text, '0.2');
+    expect(find.text('Total: 13 L'), findsOneWidget);
+    final pdf = await (await buildInstructionPdf(data: data, instruction: repo.saved.single, farmName: 'Testfarm')).save();
+    expect(pdf.length, greaterThan(1000));
   });
 
   testWidgets('Hub: the instructions still to do show on the Spray tab, the print builds', (tester) async {
