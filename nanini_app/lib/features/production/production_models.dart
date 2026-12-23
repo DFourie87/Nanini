@@ -989,6 +989,92 @@ double spreadKgPerMin(double kgPerHa, {double widthM = kSpreadWidthM, double spe
   return null;
 }
 
+/// A line of a buyer's spray guide for a crop on a farm (the Peppadew
+/// Plant Protection Guide on Doornbult): a chemical (by its names in the
+/// guide) allowed on that crop, with its dose.
+class SprayGuideLine {
+  SprayGuideLine({required this.id, required this.guide, required this.farmId, required this.crops, required this.products, this.revised, this.problem, this.activeIngredient, this.status, this.dose, this.phiDays, this.sort = 0});
+  final String id;
+  final String guide;
+  final String? revised;
+  final String farmId;
+
+  /// The planting's crop contains one of these (lower case).
+  final List<String> crops;
+  final String? problem;
+
+  /// The names as in the guide: "Aroxy / Amistar / Mirador / Obstructo".
+  final String products;
+  final String? activeIngredient;
+  final String? status;
+  final String? dose;
+  final int? phiDays;
+  final int sort;
+
+  factory SprayGuideLine.fromJson(Map<String, dynamic> j) => SprayGuideLine(
+        id: j['id'] as String,
+        guide: j['guide'] as String? ?? '',
+        revised: j['revised'] as String?,
+        farmId: j['farm_id'] as String,
+        crops: [for (final c in (j['crops'] as List?) ?? const []) (c as String).toLowerCase()],
+        problem: j['problem'] as String?,
+        products: j['products'] as String? ?? '',
+        activeIngredient: j['active_ingredient'] as String?,
+        status: j['status'] as String?,
+        dose: j['dose'] as String?,
+        phiDays: (j['phi_days'] as num?)?.toInt(),
+        sort: (j['sort'] as num?)?.toInt() ?? 0,
+      );
+
+  /// Each name in [products], as its words (no notes in brackets, no
+  /// formulation code): "Amistar Top / Obstructo Prime / ( stop 7 days ...)"
+  /// -> [amistar, top], [obstructo, prime].
+  List<List<String>> get names => [
+        for (final n in products.replaceAll(RegExp(r'\([^)]*\)?'), ' ').split('/'))
+          if (_guideWords(n) case final w when w.isNotEmpty) w,
+      ];
+}
+
+const _formulations = {'sc', 'ec', 'ew', 'wg', 'wdg', 'wp', 'sp', 'sl', 'se', 'cs', 'gr', 'sg', 'ws', 'me', 'od', 'za'};
+List<String> _guideWords(String name) => [
+      for (final w in name.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
+        if (w.isNotEmpty && !_formulations.contains(w)) w,
+    ];
+
+/// The guide that counts for a spray on [farmId]'s [crop]: its lines (none:
+/// no guide there).
+List<SprayGuideLine> guideFor(List<SprayGuideLine> guide, String farmId, String? crop) {
+  final c = (crop ?? '').toLowerCase();
+  if (c.isEmpty) return const [];
+  return [for (final l in guide) if (l.farmId == farmId && l.crops.any(c.contains)) l];
+}
+
+/// [p]'s line in the guide [lines]: one of the line's names is in the
+/// chemical's name (its words, in order) -- the one with the most words
+/// ("Amistar Top" before "Amistar"). Null: not on the guide.
+SprayGuideLine? guideLineFor(AgroProduct p, List<SprayGuideLine> lines) {
+  final words = _guideWords(p.name);
+  SprayGuideLine? best;
+  var bestLen = 0;
+  for (final l in lines) {
+    for (final n in l.names) {
+      if (n.length <= bestLen) continue;
+      for (var i = 0; i + n.length <= words.length; i++) {
+        var ok = true;
+        for (var k = 0; k < n.length && ok; k++) {
+          ok = words[i + k] == n[k];
+        }
+        if (ok) {
+          best = l;
+          bestLen = n.length;
+          break;
+        }
+      }
+    }
+  }
+  return best;
+}
+
 /// What the spray is mixed in, one fill at a time: the sprayer's tank (the
 /// litres in its name, "Jacto Coral AM14 Spray - 2000L"), or for knapsacks
 /// the 200 L drum the chemicals are mixed into. Null: not known.

@@ -29,6 +29,9 @@ class ProductionData extends ChangeNotifier {
   List<AppProduct> _lines = [];
   List<AgroApplication> applications = [];
   List<AgroInstruction> instructions = [];
+
+  /// The buyers' spray guides (docs/sql/production_spray_guide.sql).
+  List<SprayGuideLine> sprayGuide = [];
   Object? error;
   bool loaded = false;
 
@@ -61,6 +64,11 @@ class ProductionData extends ChangeNotifier {
       instructions = v;
       notifyListeners();
     }, onError: (Object _) {}));
+    // No table until docs/sql/production_spray_guide.sql is run: no guide.
+    _subs.add(repo.watchSprayGuide().listen((v) {
+      sprayGuide = v;
+      notifyListeners();
+    }, onError: (Object _) {}));
     on(repo.watchApplicationProducts(), (v) {
       _lines = v;
       applications = withLines(_apps, _lines);
@@ -82,6 +90,7 @@ class ProductionData extends ChangeNotifier {
     List<StockMove>? moves,
     List<AgroApplication>? applications,
     List<AgroInstruction>? instructions,
+    List<SprayGuideLine>? sprayGuide,
   }) {
     this.farms = farms ?? this.farms;
     this.employees = employees ?? this.employees;
@@ -91,6 +100,7 @@ class ProductionData extends ChangeNotifier {
     this.moves = moves ?? this.moves;
     this.applications = applications ?? this.applications;
     this.instructions = instructions ?? this.instructions;
+    this.sprayGuide = sprayGuide ?? this.sprayGuide;
     loaded = true;
     notifyListeners();
   }

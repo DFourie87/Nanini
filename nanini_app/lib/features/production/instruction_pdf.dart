@@ -11,6 +11,7 @@ import 'production_models.dart';
 final _rust = PdfColor.fromInt(0xFFEC1F24);
 final _rustDark = PdfColor.fromInt(0xFFC41A1E);
 final _muted = PdfColor.fromInt(0xFF4A4A4A);
+final _red = PdfColor.fromInt(0xFFC81E1E); // NaniniColors.red
 final _line = PdfColor.fromInt(0xFFE4D6C3);
 final _ink = PdfColor.fromInt(0xFF2B2B2B);
 
@@ -136,13 +137,16 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
   final printed = '${fmtDateDisplay(toDateStr(n))} ${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
 
   pw.Widget head(String s) => pw.Padding(padding: const pw.EdgeInsets.all(5), child: _t(s, size: 8.5, bold: true, color: _rustDark));
-  pw.Widget cell(String s, {bool bold = false, String? sub}) => pw.Padding(
+  pw.Widget cell(String s, {bool bold = false, String? sub, String? warn}) => pw.Padding(
         padding: const pw.EdgeInsets.all(5),
         child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
           _t(s, size: 10, bold: bold),
           if (sub != null && sub.isNotEmpty) _t(sub, size: 7.5, color: _muted),
+          if (warn != null) _t(warn, size: 7.5, bold: true, color: _red),
         ]),
       );
+  // The buyer's spray guide for this farm and crop (Peppadew on Doornbult).
+  final guide = spray ? guideFor(data.sprayGuide, i.farmId, planting?.crop) : const <SprayGuideLine>[];
 
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4,
@@ -208,7 +212,18 @@ Future<pw.Document> buildInstructionPdf({required ProductionData data, required 
                 final perWater = spray ? applicationRate(l.quantity, unit, waterL: i.waterL, perWater: true) : null;
                 final perHa = applicationRate(l.quantity, unit, area: i.areaHa);
                 return pw.TableRow(children: [
-                  cell(p == null ? '?' : (p.isChemical ? p.name : shedName(p.name)), bold: true, sub: spray && (p?.registrationNo ?? '').isNotEmpty ? 'Reg. ${p!.registrationNo}' : null),
+                  () {
+                    final g = p == null || guide.isEmpty ? null : guideLineFor(p, guide);
+                    return cell(
+                      p == null ? '?' : (p.isChemical ? p.name : shedName(p.name)),
+                      bold: true,
+                      sub: [
+                        if (spray && (p?.registrationNo ?? '').isNotEmpty) 'Reg. ${p!.registrationNo}',
+                        if (g != null) '${g.guide}: ${g.dose ?? ''}',
+                      ].join('\n'),
+                      warn: guide.isNotEmpty && g == null ? 'NOT ON THE ${guide.first.guide.toUpperCase()} -- banned for GLOBAL GAP' : null,
+                    );
+                  }(),
                   cell(spray ? (p?.activeIngredient ?? '') : (p?.nutrients ?? '')),
                   cell([if (perWater != null) fmtQty(perWater.$1, perWater.$2), if (perHa != null) fmtQty(perHa.$1, perHa.$2)].join('\n')),
                   cell(fmtQty(l.quantity, unit), bold: true),

@@ -837,6 +837,49 @@ void instructionTests() {
     expect((i.products.single.quantity, i.products.single.rate, i.products.single.rateUnit), (6.0, 3.0, 'L/ha'));
   });
 
+  test('Spray guide: a chemical is on it by its name in the guide (the most words first); only for its farm and crop', () {
+    SprayGuideLine g(String id, String products, {String dose = 'x'}) =>
+        SprayGuideLine(id: id, guide: 'Test Guide', farmId: 'f1', crops: const ['peppadew', 'capsicum'], products: products, dose: dose);
+    final guide = [
+      g('a', 'Aroxy /Amistar /Mirador / Obstructo (14 days waiting period )', dose: '400ml/ha'),
+      g('b', 'Amistar Top / Obstructo Prime / ( stop 7 days before harvest )', dose: '580 ml/ha'),
+      g('c', 'Luton 240 / Spiromat 240'),
+      g('d', 'Karate EC'),
+    ];
+    expect(guide[1].names, [['amistar', 'top'], ['obstructo', 'prime']]);
+    AgroProduct c(String name) => AgroProduct(id: name, kind: 'chemical', name: name);
+    expect(guideLineFor(c('Amistar 250 SC'), guide)?.id, 'a');
+    expect(guideLineFor(c('Amistar Top'), guide)?.id, 'b');
+    expect(guideLineFor(c('Mirador 250 SC'), guide)?.id, 'a');
+    expect(guideLineFor(c('Luton 240 SC'), guide)?.id, 'c');
+    expect(guideLineFor(c('Karate 50 EC'), guide)?.id, 'd');
+    expect(guideLineFor(c('Bravo 720 SC'), guide), isNull);
+    expect(guideLineFor(c('Testamistarol'), guide), isNull);
+    expect(guideFor(guide, 'f1', 'Peppadew (Piquanté)'), hasLength(4));
+    expect(guideFor(guide, 'f1', 'Potatoes'), isEmpty);
+    expect(guideFor(guide, 'f2', 'Peppadew'), isEmpty);
+    expect(guideFor(guide, 'f1', null), isEmpty);
+  });
+
+  testWidgets('Spray guide on the form: the dose for a chemical on it, a red warning for one not on it', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = _data()
+      ..set(
+        plantings: [Planting(id: 'pl1', blockId: 'b1', crop: 'Peppadew')],
+        sprayGuide: [SprayGuideLine(id: 'g1', guide: 'Test Guide', farmId: 'f1', crops: const ['peppadew'], products: 'Testacide', dose: '20 ml/100L')],
+      );
+    final i = AgroInstruction(id: 'i1', kind: 'spray', farmId: 'f1', blockId: 'b1', plantingId: 'pl1', plannedOn: '2026-12-23', areaHa: 2,
+        products: [AppProduct(productId: 'c1', quantity: 2, rate: 1, rateUnit: 'L/ha'), AppProduct(productId: 'c2', quantity: 2, rate: 1, rateUnit: 'L/ha')]);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: 'spray', farmId: 'f1', instruction: i, asInstruction: true)));
+    await tester.pumpAndSettle();
+    expect(find.text('Test Guide: 20 ml/100L'), findsOneWidget);
+    expect(find.text('Not on the Test Guide -- banned for GLOBAL GAP'), findsOneWidget);
+    final pdf = await (await buildInstructionPdf(data: data, instruction: i, farmName: 'Testfarm')).save();
+    expect(pdf.length, greaterThan(1000));
+  });
+
   test('Spray fills: the Jacto tanks, the 200 L drum for knapsacks; the chemical per fill', () {
     expect(sprayFill('Jacto Coral AM14 Spray - 2000L'), (litres: 2000.0, word: 'tank'));
     expect(sprayFill('Jacto Condor M12 Spray - 800L'), (litres: 800.0, word: 'tank'));

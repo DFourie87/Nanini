@@ -95,6 +95,10 @@ class _ApplicationFormState extends State<ApplicationForm> {
       : [for (final l in _base.products) _startLine(l)];
   bool saving = false;
 
+  /// The buyer's spray guide for this farm and crop (Peppadew on
+  /// Doornbult): none elsewhere.
+  List<SprayGuideLine> get _guide => spray ? guideFor(data.sprayGuide, widget.farmId, data.planting(plantingId)?.crop) : const [];
+
   _Line _startLine(AppProduct l) {
     if (!byRate) return _Line(productId: l.productId, qty: _n(l.quantity), batch: l.batchNo ?? '');
     final perWater = (l.rateUnit ?? '').endsWith('/100 L');
@@ -610,6 +614,12 @@ class _ApplicationFormState extends State<ApplicationForm> {
             Text('In the shed: ${fmtQty(stock, p!.unit)}',
                 style: TextStyle(color: q != null && q > stock ? NaniniColors.red : NaniniColors.muted, fontWeight: q != null && q > stock ? FontWeight.w700 : null)),
           if (lines.length > 1) IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => lines.removeAt(i))),
+          // The buyer's guide: its dose, or a red warning when not on it.
+          if (p != null && _guide.isNotEmpty)
+            if (guideLineFor(p, _guide) case final g?)
+              Text('${g.guide}: ${g.dose ?? ''}', key: Key('app_guide_$i'), style: const TextStyle(color: NaniniColors.green, fontWeight: FontWeight.w700))
+            else
+              Text('Not on the ${_guide.first.guide} -- banned for GLOBAL GAP', key: Key('app_guide_$i'), style: const TextStyle(color: NaniniColors.red, fontWeight: FontWeight.w700)),
         ],
       ),
     );

@@ -29,6 +29,9 @@ class ProductionRepository {
   Stream<List<AgroInstruction>> watchInstructions() =>
       watchAllRows('agro_instructions', orderBy: 'planned_on').map((r) => r.map(AgroInstruction.fromJson).toList());
 
+  Stream<List<SprayGuideLine>> watchSprayGuide() =>
+      watchAllRows('agro_spray_guide', orderBy: 'sort').map((r) => r.map(SprayGuideLine.fromJson).toList());
+
   Future<void> saveInstruction(AgroInstruction i) async {
     if (i.id.isEmpty) {
       await sb.from('agro_instructions').insert(i.toRow());
