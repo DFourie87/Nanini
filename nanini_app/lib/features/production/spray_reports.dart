@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/formatters.dart';
 import '../../core/run_once.dart';
@@ -19,25 +20,39 @@ String farmNameOf(ProductionData data, String? farmId) => data.farms.where((f) =
 List<String> sprayReportKinds(ProductionData data, Planting p) =>
     ['actual', if (hasGlobalGapSprayReport(data, farmNameOf(data, data.block(p.blockId)?.farmId), p)) 'globalgap'];
 
-String sprayReportTitle(ProductionData data, Planting p, String kind) => kind == 'globalgap'
-    ? 'GLOBAL GAP spray report'
-    : (isGlobalGapFarm(farmNameOf(data, data.block(p.blockId)?.farmId)) ? 'Actual spray report' : 'Spray report');
+/// Every report crop [p] has: its spray reports and the fertilizer one.
+List<String> cropReportKinds(ProductionData data, Planting p) => [...sprayReportKinds(data, p), 'fertilizer'];
+
+String sprayReportTitle(ProductionData data, Planting p, String kind) => switch (kind) {
+      'fertilizer' => 'Fertilizer report',
+      'globalgap' => 'GLOBAL GAP spray report',
+      _ => isGlobalGapFarm(farmNameOf(data, data.block(p.blockId)?.farmId)) ? 'Actual spray report' : 'Spray report',
+    };
+
+/// Crop [p]'s [kind] report as it stands on [today].
+Future<pw.Document> buildCropReport(ProductionData data, Planting p, String kind, {String? today}) {
+  final farmName = farmNameOf(data, data.block(p.blockId)?.farmId);
+  return kind == 'fertilizer'
+      ? buildPlantingFertilizerReport(data: data, farmName: farmName, planting: p, today: today)
+      : buildPlantingSprayReport(data: data, farmName: farmName, planting: p, globalGap: kind == 'globalgap', today: today);
+}
 
 /// The kept copy of crop [p]'s [kind] report (the latest), if any.
 SprayReportCopy? keptSprayReport(ProductionData data, Planting p, String kind) =>
     data.sprayReports.where((c) => c.plantingId == p.id && c.kind == kind).lastOrNull;
 
 /// The last harvest of [ended] is in: no crop left on its block, so its
-/// spray reports end and a copy of each is kept. False when a copy could
-/// not be kept (the harvest date itself is saved).
-Future<bool> endSprayReports(BuildContext context, ProductionData data, Planting ended) async {
+/// spray and fertilizer reports end and a copy of each is kept ([kinds]:
+/// only those). False when a copy could not be kept (the harvest date
+/// itself is saved).
+Future<bool> endSprayReports(BuildContext context, ProductionData data, Planting ended, {List<String>? kinds}) async {
   final block = data.block(ended.blockId);
-  final farmName = farmNameOf(data, block?.farmId);
   final today = todayStr();
-  for (final kind in sprayReportKinds(data, ended)) {
+  for (final kind in kinds ?? cropReportKinds(data, ended)) {
     final ok = await trySave(context, () async {
-      final pdf = await (await buildPlantingSprayReport(data: data, farmName: farmName, planting: ended, globalGap: kind == 'globalgap', today: today)).save();
-      final name = '${kind == 'globalgap' ? 'globalgap-' : ''}spray-report-${block?.name ?? 'block'}-${ended.label}-${ended.harvestEnd ?? today}'
+      final pdf = await (await buildCropReport(data, ended, kind, today: today)).save();
+      final what = switch (kind) { 'fertilizer' => 'fertilizer-report', 'globalgap' => 'globalgap-spray-report', _ => 'spray-report' };
+      final name = '$what-${block?.name ?? 'block'}-${ended.label}-${ended.harvestEnd ?? today}'
           .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
           .toLowerCase();
       await data.repo.keepSprayReport(
@@ -60,13 +75,13 @@ Future<bool> endSprayReports(BuildContext context, ProductionData data, Planting
     if (!context.mounted) return true;
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${block?.name ?? 'The block'}: ${ended.label} ended -- its spray report is kept.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${block?.name ?? 'The block'}: ${ended.label} ended -- its spray and fertilizer reports are kept.')));
   }
   return true;
 }
 
-/// Opens crop [p]'s [kind] spray report: the kept copy once its last
-/// harvest is in, else made from the sprays (to today).
+/// Opens crop [p]'s [kind] report: the kept copy once its last harvest is
+/// in, else made from the sprays or fertilizers (to today).
 Future<void> openSprayReport(BuildContext context, ProductionData data, Planting p, String kind) async {
   final title = '${sprayReportTitle(data, p, kind)} -- ${data.block(p.blockId)?.name ?? ''} ${p.label}';
   final kept = keptSprayReport(data, p, kind);
@@ -79,24 +94,25 @@ Future<void> openSprayReport(BuildContext context, ProductionData data, Planting
   }
   await showPdfPreview(
     context,
-    () => buildPlantingSprayReport(data: data, farmName: farmNameOf(data, data.block(p.blockId)?.farmId), planting: p, globalGap: kind == 'globalgap'),
+    () => buildCropReport(data, p, kind),
     landscape: true,
     title: title,
   );
 }
 
 /// Every field / block / nethouse and crop of the farm with its spray
-/// reports, from planting to the last harvest ([plantingId]: that crop
-/// only). The ones still growing first.
+/// reports ([fertilizer]: its fertilizer report), from planting to the last
+/// harvest ([plantingId]: that crop only). The ones still growing first.
 class SprayReportsPage extends StatelessWidget {
-  const SprayReportsPage({super.key, required this.data, required this.farmId, this.plantingId});
+  const SprayReportsPage({super.key, required this.data, required this.farmId, this.plantingId, this.fertilizer = false});
   final ProductionData data;
   final String farmId;
   final String? plantingId;
+  final bool fertilizer;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: const NaniniAppBar(title: 'Spray reports'),
+        appBar: NaniniAppBar(title: fertilizer ? 'Fertilizer reports' : 'Spray reports'),
         body: ListenableBuilder(
           listenable: data,
           builder: (context, _) {
@@ -110,7 +126,7 @@ class SprayReportsPage extends StatelessWidget {
               });
             if (crops.isEmpty) return const Center(child: Text('No crops yet.', style: TextStyle(color: NaniniColors.muted)));
             return ListView(padding: const EdgeInsets.all(12), children: [
-              for (final p in crops) _CropReports(data: data, planting: p, blockName: blocks[p.blockId]!.name),
+              for (final p in crops) _CropReports(data: data, planting: p, blockName: blocks[p.blockId]!.name, fertilizer: fertilizer),
             ]);
           },
         ),
@@ -118,21 +134,22 @@ class SprayReportsPage extends StatelessWidget {
 }
 
 class _CropReports extends StatelessWidget {
-  const _CropReports({required this.data, required this.planting, required this.blockName});
+  const _CropReports({required this.data, required this.planting, required this.blockName, required this.fertilizer});
   final ProductionData data;
   final Planting planting;
   final String blockName;
+  final bool fertilizer;
 
   @override
   Widget build(BuildContext context) {
     final p = planting;
     final today = todayStr();
-    final sprays = plantingSprays(data.applications, p, today).length;
-    final kinds = sprayReportKinds(data, p);
+    final count = fertilizer ? plantingFeedings(data.applications, data.productsById, p, today).length : plantingSprays(data.applications, p, today).length;
+    final kinds = fertilizer ? const ['fertilizer'] : sprayReportKinds(data, p);
     final ended = p.harvestEnd != null;
-    final missing = ended && kinds.any((k) => keptSprayReport(data, p, k) == null);
+    final missing = [if (ended) ...kinds.where((k) => keptSprayReport(data, p, k) == null)];
     return Card(
-      key: Key('spray_reports_${p.id}'),
+      key: Key('${fertilizer ? 'fertilizer' : 'spray'}_reports_${p.id}'),
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -143,7 +160,7 @@ class _CropReports extends StatelessWidget {
             [
               p.plantedOn == null ? 'Not planted yet' : 'Planted ${fmtDateDisplay(p.plantedOn)}',
               ended ? 'last harvest ${fmtDateDisplay(p.harvestEnd)} -- ended' : 'still growing',
-              '$sprays ${sprays == 1 ? 'spray' : 'sprays'}',
+              fertilizer ? '$count ${count == 1 ? 'application' : 'applications'}' : '$count ${count == 1 ? 'spray' : 'sprays'}',
             ].join(' · '),
             style: const TextStyle(color: NaniniColors.muted),
           ),
@@ -157,11 +174,11 @@ class _CropReports extends StatelessWidget {
                 label: Text('${sprayReportTitle(data, p, k)}${keptSprayReport(data, p, k) == null ? '' : ' (kept copy)'}'),
               ),
             // Ended, but no copy kept (before this, or it could not be saved).
-            if (missing)
+            if (missing.isNotEmpty)
               FilledButton.icon(
-                key: Key('spray_report_keep_${p.id}'),
+                key: Key('${fertilizer ? 'fertilizer' : 'spray'}_report_keep_${p.id}'),
                 onPressed: () => runOnce('production.spray_report_keep', () async {
-                  await endSprayReports(context, data, p);
+                  await endSprayReports(context, data, p, kinds: missing);
                 }),
                 icon: const Icon(Icons.save_outlined),
                 label: const Text('Keep a copy'),

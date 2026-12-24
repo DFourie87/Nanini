@@ -12,6 +12,7 @@ import 'package:nanini_app/features/capture/capture_models.dart';
 import 'package:nanini_app/features/capture/captured_review_screen.dart' show captureDetailLines;
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/production/application_form.dart';
+import 'package:nanini_app/features/production/chemical_finder.dart';
 import 'package:nanini_app/features/production/farm_map.dart';
 import 'package:nanini_app/features/production/fields_tab.dart';
 import 'package:nanini_app/features/production/orders.dart';
@@ -217,7 +218,7 @@ void main() {
     expect(lines, contains('Safety wear: Goggles, Gloves, Boots'));
   });
 
-  test('The printed records: spraying record, fertilizer record with month totals, stock sheets, approved list', () async {
+  test('The printed records: spray and fertilizer report per crop (month totals), stock sheets, approved list', () async {
     final data = _data(
       apps: [
         _spray(harvestDate: '2026-12-20'),
@@ -238,14 +239,19 @@ void main() {
       return _pages(bytes);
     }
 
-    expect(await save('spray', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-12-01', to: '2026-12-31')), 1);
-    expect(await save('fertilizer', buildFertilizerRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-11-01', to: '2026-12-31')), 1);
+    final crop = _plantings.first;
+    expect(await save('spray', buildPlantingSprayReport(data: data, farmName: 'Testfarm', planting: crop, today: '2026-12-31')), 1);
+    expect(await save('fertilizer', buildPlantingFertilizerReport(data: data, farmName: 'Testfarm', planting: crop, today: '2026-12-31')), 1);
+    // Planting to today: the November and December fertilizers both in.
+    expect(plantingFeedings(data.applications, data.productsById, crop, '2026-12-31').map((a) => a.id), ['f1a', 'f1b']);
     // A sheet per product that had stock: Testacide and LAN.
     expect(await save('chem_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'chemical', from: '2026-12-01', to: '2026-12-31')), 1);
     expect(await save('fert_stock', buildStockSheet(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'fertilizer', from: '2026-11-01', to: '2026-12-31')), 2);
     expect(await save('approved', buildApprovedChemicals(data: data, farmName: 'Testfarm')), 1);
-    // Nothing in the period: still one sheet, saying so.
-    expect(await save('none', buildSprayRegister(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2025-01-01', to: '2025-01-31')), 1);
+    // A crop with nothing on it: still one sheet, saying so.
+    final old = Planting(id: 'old', blockId: 'b1', crop: 'Peppers', plantedOn: '2025-01-01', harvestEnd: '2025-01-31');
+    expect(await save('none', buildPlantingSprayReport(data: data, farmName: 'Testfarm', planting: old)), 1);
+    expect(await save('none_fert', buildPlantingFertilizerReport(data: data, farmName: 'Testfarm', planting: old)), 1);
     expect(ProductionDocs.spray, 'REC-FV-32.02');
   });
 
@@ -265,7 +271,7 @@ void main() {
     expect(back.elements, {'Zn': 5, 'B': 0.5});
   });
 
-  testWidgets('Fertilizer: the N, P, K and elements report per field / block', (tester) async {
+  testWidgets('Fertilizer: the N, P, K and elements report per crop, planting to last harvest', (tester) async {
     final data = _data(apps: [
       _fert('x1', '2026-12-01', [('fz1', 100)]),
       _fert('x2', '2026-12-05', [('fz2', 200)]),
@@ -273,11 +279,13 @@ void main() {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: NutrientReportPage(data: data, farmId: 'f1', farmName: 'Testfarm', from: '2026-12-01', to: '2026-12-31')));
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: NutrientReportPage(data: data, farmId: 'f1', farmName: 'Testfarm')));
     await tester.pumpAndSettle();
-    expect(find.text('Block 3'), findsOneWidget);
+    expect(find.text('Block 3 -- ${_plantings.first.label}'), findsOneWidget);
+    expect(find.textContaining('Planted 1 Sep 2026'), findsOneWidget);
+    expect(find.textContaining('2 applications'), findsOneWidget);
     // N: 28 + 13.4 kg on 2 ha.
-    expect(find.text('41.4 kg'), findsNWidgets(2));
+    expect(find.text('41.4 kg'), findsOneWidget);
     expect(find.text('20.7 kg/ha'), findsOneWidget);
     expect(find.text('P'), findsOneWidget);
     expect(find.text('K'), findsOneWidget);
@@ -381,7 +389,7 @@ void main() {
     expect(isGlobalGapFarm('Limpopodraai'), isFalse);
     final out = Platform.environment['PRODUCTION_OUT'];
     for (final farm in ['Doornbult', 'Haaskraal']) {
-      final bytes = await (await buildSprayRegister(data: _data(apps: [_spray()]), farmId: 'f1', farmName: farm, from: '2026-12-01', to: '2026-12-31')).save();
+      final bytes = await (await buildPlantingSprayReport(data: _data(apps: [_spray()]), farmName: farm, planting: _plantings.first, today: '2026-12-31')).save();
       if (out != null) File('$out/spray_$farm.pdf').writeAsBytesSync(bytes);
     }
   });
@@ -399,7 +407,18 @@ void main() {
     await pumpHub(tester, RegisterTab(data: data, farmId: 'f1', farmName: 'Testfarm', kind: 'spray'));
     expect(find.textContaining('Block 3'), findsNWidgets(2));
     expect(find.text('1 spray has no actual harvest date yet.'), findsOneWidget);
-    expect(find.byKey(const Key('print_spray')), findsOneWidget);
+    // No print for a period: the reports run per crop, planting to last harvest.
+    expect(find.byKey(const Key('print_spray')), findsNothing);
+    expect(find.byKey(const Key('spray_reports')), findsOneWidget);
+    expect(find.byKey(const Key('chemical_finder')), findsOneWidget);
+  });
+
+  testWidgets('Fertilizer tab: reports per crop, no print for a period', (tester) async {
+    await pumpHub(tester, RegisterTab(data: _data(apps: [_fert('x1', toMonthDay(0), [('fz1', 100)])]), farmId: 'f1', farmName: 'Testfarm', kind: 'fertilizer'));
+    expect(find.byKey(const Key('print_fertilizer')), findsNothing);
+    expect(find.byKey(const Key('fertilizer_reports')), findsOneWidget);
+    expect(find.byKey(const Key('nutrient_report')), findsOneWidget);
+    expect(find.byKey(const Key('chemical_finder')), findsNothing);
   });
 
   testWidgets('Stock tab: the shed\'s products with their book stock', (tester) async {
@@ -903,6 +922,85 @@ void instructionTests() {
     expect((j.rateMin, j.rate, j.rateText), (1.0, 2.0, '1 - 2 L/ha'));
   });
 
+  test('Find a chemical: the labels\' crops and pests one by one', () {
+    final st = finderStandalone(['Aphids', 'Diamondback moth', 'Rust', 'Potatoes', 'Groundnuts']);
+    expect(finderNames('Table and wine grapes', st), ['Table grapes', 'Wine grapes']);
+    expect(finderNames('Early and late leaf spot', st), ['Early leaf spot', 'Late leaf spot']);
+    expect(finderNames('Bud, flat, grey and red mites', st), ['Bud mites', 'Flat mites', 'Grey mites', 'Red mites']);
+    expect(finderNames('Aphids, diamondback and greater cabbage moth larvae', st), ['Aphids', 'Diamondback moth larvae', 'Greater cabbage moth larvae']);
+    expect(finderNames('Potatoes, groundnuts and other crops', st), ['Potatoes', 'Groundnuts']);
+    expect(finderNames('Pome fruit (apples, pears), Western Cape', st), ['Pome fruit']);
+    expect(finderNames('Pome fruit (apples, pears)', st, inBrackets: true), ['Pome fruit', 'Apples', 'Pears']);
+    expect(finderNames('Vegetables: tomatoes, eggplants', st), ['Tomatoes', 'Eggplants']);
+    // Written otherwise, the same: the larvae, a hyphen, the old name.
+    expect(finderKey('Diamond-back moth larvae'), finderKey('Diamondback moth'));
+    expect(finderKey('American bollworm'), finderKey('African bollworm'));
+    expect(finderKey('Soya beans'), finderKey('Soybeans'));
+  });
+
+  test('Find a chemical: a crop gets its own label lines, its group\'s and all crops\' -- the pest picks from them', () {
+    LabelUse u(String id, String pid, String crop, String pest) => LabelUse(id: id, productId: pid, crop: crop, pest: pest, rate: 1, rateUnit: 'L/ha');
+    final uses = [
+      u('1', 'c1', 'Cruciferae (broccoli, cabbage)', 'Diamond back moth larvae'),
+      u('2', 'c2', 'Cabbage', 'Diamondback moth, aphids'),
+      u('3', 'c1', 'Cucumbers', 'Powdery mildew'),
+      u('4', 'c2', 'All crops', 'Surfactant'),
+      u('5', 'c1', 'Table and wine grapes', 'Early and late blight'),
+      u('6', 'c2', 'Beans', 'Rust'),
+      u('7', 'c1', 'Soybeans', 'Soybean rust'),
+    ];
+    expect(finderCrops(uses), ['Beans', 'Cabbage', 'Cruciferae', 'Cucumbers', 'Soybeans', 'Table grapes', 'Wine grapes']);
+    // Cabbage: the Cruciferae label covers it; a cucumber label doesn't cover pumpkins.
+    expect(finderUsesForCrop(uses, 'Cabbage').map((x) => x.id), ['1', '2', '4']);
+    expect(finderUsesForCrop(uses, 'Pumpkins').map((x) => x.id), ['4']);
+    expect(finderUsesForCrop(uses, 'Wine grapes').map((x) => x.id), ['4', '5']);
+    expect(finderUsesForCrop(uses, 'Soybeans').map((x) => x.id), ['4', '7']);
+    final st = finderStandalone(uses.map((x) => x.pest));
+    expect(finderPests(finderUsesForCrop(uses, 'Cabbage'), st), ['Aphids', 'Diamondback moth', 'Surfactant']);
+    expect(finderUsesForPest(finderUsesForCrop(uses, 'Cabbage'), 'Diamondback moth', st).map((x) => x.id), ['1', '2']);
+    expect(finderPests(finderUsesForCrop(uses, 'Table grapes'), st), ['Early blight', 'Late blight', 'Surfactant']);
+  });
+
+  testWidgets('Find a chemical: pick the crop and pest; the chemicals in the shed first, with rate, withholding and active', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final peppers = AgroProduct(id: 'c3', kind: 'chemical', name: 'Aphidout 20L', activeIngredient: 'testamid 200 g/L', unit: 'L', phiByCrop: const {'Peppers': 3});
+    final data = _data(moves: [StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10)])
+      ..set(products: [..._products, peppers], labelUses: [
+        LabelUse(id: '1', productId: 'c3', crop: 'Peppers (sweet, chilli)', pest: 'Aphids, whitefly', rate: 0.5, rateUnit: 'L/ha', remarks: 'Every 7 days'),
+        LabelUse(id: '2', productId: 'c1', crop: 'Capsicums', pest: 'Aphids', rateMin: 0.02, rate: 0.04, rateUnit: 'L/100 L'),
+        LabelUse(id: '3', productId: 'c2', crop: 'Maize', pest: 'Weeds', rate: 2, rateUnit: 'L/ha'),
+      ]);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ChemicalFinderPage(data: data, farmId: 'f1', farmName: 'Testfarm')));
+    await tester.pumpAndSettle();
+    Future<void> pick(String key, String value) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(value).last);
+      await tester.pumpAndSettle();
+    }
+
+    await pick('finder_crop', 'Peppers');
+    await tester.tap(find.byWidgetPredicate((w) => w is DropdownMenu<String> && w.label is Text && (w.label as Text).data == 'Pest, disease or weeds'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weeds'), findsNothing); // maize only
+    await tester.tap(find.text('Aphids').last);
+    await tester.pumpAndSettle();
+    // Testacide is in the shed (10 L): first. Its capsicum label covers peppers.
+    final first = tester.getTopLeft(find.byKey(const Key('finder_pick_c1'))).dy;
+    expect(first, lessThan(tester.getTopLeft(find.byKey(const Key('finder_pick_c3'))).dy));
+    expect(find.text('In the shed: 10 L'), findsOneWidget);
+    expect(find.text('Not in the shed'), findsOneWidget);
+    expect(find.text('Aphidout'), findsOneWidget);
+    expect(find.text('testamid 200 g/L'), findsOneWidget);
+    expect(find.text('0.02 - 0.04 L/100 L'), findsOneWidget);
+    expect(find.text('Every 7 days'), findsOneWidget);
+    expect(find.text('Withholding: 3 days'), findsOneWidget);
+    expect(find.text('Withholding: 7 days'), findsOneWidget); // Testacide: 7 days, not per crop
+    expect(find.byKey(const Key('finder_pick_c2')), findsNothing);
+  });
+
   testWidgets('Label rates: the shed tile opens them per crop; on a spray instruction the pest fills in the highest rate', (tester) async {
     tester.view.physicalSize = const Size(1400, 2600);
     tester.view.devicePixelRatio = 1;
@@ -1094,6 +1192,31 @@ void instructionTests() {
       final pdf = await (await buildPlantingSprayReport(data: data, farmName: 'Doornbult', planting: data.plantings.first, globalGap: gg)).save();
       expect(pdf.length, greaterThan(1000));
     }
+  });
+
+  testWidgets('Fertilizer reports: per crop, planting to last harvest; an ended crop keeps a copy', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _ReportRepo();
+    final data = ProductionData(repo: repo, listen: false)
+      ..set(
+        farms: [Farm(id: 'f1', name: 'Testfarm')],
+        employees: const [],
+        blocks: _blocks,
+        plantings: [Planting(id: 'pl1', blockId: 'b1', crop: 'Peppers', plantedOn: '2026-09-01', harvestEnd: '2026-12-20')],
+        products: _products,
+        applications: [_fert('f1', '2026-10-01', [('fz1', 100)]), _fert('f2', '2026-11-01', [('fz2', 50)]), _spray()],
+      );
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: SprayReportsPage(data: data, farmId: 'f1', fertilizer: true)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fertilizer reports', findRichText: true), findsOneWidget);
+    expect(find.textContaining('2 applications'), findsOneWidget);
+    expect(find.text('Fertilizer report'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('fertilizer_report_keep_pl1')));
+    await tester.pumpAndSettle();
+    expect([for (final (c, _) in repo.kept) (c.kind, c.periodFrom, c.periodTo)], [('fertilizer', '2026-09-01', '2026-12-20')]);
+    expect(repo.kept.single.$1.fileName, startsWith('fertilizer-report-block-3-peppers-2026-12-20'));
   });
 
   test('Quotations & orders: where a product was last bought; the chemicals with the same active ingredient', () {

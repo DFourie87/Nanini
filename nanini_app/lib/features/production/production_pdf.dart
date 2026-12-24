@@ -126,25 +126,6 @@ pw.Widget _signBox(String label) => pw.SizedBox(
       ]),
     );
 
-/// The applications of [kind] on [farmId] in [from]..[to], grouped by
-/// block and crop (each its own sheet), blocks by name, oldest first.
-List<((ProductionBlock?, Planting?), List<AgroApplication>)> _groups(ProductionData data, String kind, String farmId, String from, String to) {
-  final inPeriod = data.applications.where((a) => a.farmId == farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0);
-  // The fertilizer record also has the foliar fertilizers sprayed with the chemicals.
-  final apps = (kind == 'fertilizer' ? feedingApplications(inPeriod, data.productsById) : inPeriod.where((a) => a.kind == kind)).toList()
-    ..sort((a, b) => a.date.compareTo(b.date) != 0 ? a.date.compareTo(b.date) : (a.startTime ?? '').compareTo(b.startTime ?? ''));
-  final by = <String, List<AgroApplication>>{};
-  for (final a in apps) {
-    (by['${a.blockId}|${a.plantingId ?? ''}'] ??= []).add(a);
-  }
-  final out = [for (final list in by.values) ((data.block(list.first.blockId), data.planting(list.first.plantingId)), list)];
-  out.sort((x, y) {
-    final c = (x.$1.$1?.name ?? '').toLowerCase().compareTo((y.$1.$1?.name ?? '').toLowerCase());
-    return c != 0 ? c : (x.$1.$2?.plantedOn ?? '').compareTo(y.$1.$2?.plantedOn ?? '');
-  });
-  return out;
-}
-
 pw.Widget _empty(String what) => pw.Padding(padding: const pw.EdgeInsets.all(20), child: _t(what, size: 10, color: _muted));
 
 /// The quantity column: per 100 L water (spray mixed in water) or per ha,
@@ -162,27 +143,6 @@ String _dates(AgroApplication a) {
 }
 
 String _times(AgroApplication a) => [a.startTime, a.endTime].whereType<String>().where((t) => t.isNotEmpty).join(' - ');
-
-/// The chemical spraying record (REC-FV-32.02): one sheet per block and
-/// crop, a row per product in the tank mix.
-Future<pw.Document> buildSprayRegister({required ProductionData data, required String farmId, required String farmName, required String from, required String to}) async {
-  final doc = pw.Document();
-  final logo = await _logo();
-  final groups = _groups(data, 'spray', farmId, from, to);
-  for (final ((block, planting), apps) in groups.isEmpty ? [((null, null), <AgroApplication>[])] : groups) {
-    _sprayPages(doc, logo, data,
-        farmName: farmName,
-        name: 'CHEMICAL SPRAYING RECORD',
-        globalGap: isGlobalGapFarm(farmName),
-        crop: planting?.label ?? (block == null ? '' : 'No crop'),
-        plantingCrop: planting?.crop,
-        blockName: block?.name ?? '',
-        right: _period(from, to),
-        apps: apps,
-        empty: 'No sprays on $farmName from ${_period(from, to)}.');
-  }
-  return doc;
-}
 
 /// Whether crop [p] on [farmName] has a GLOBAL GAP spray report too: a
 /// GLOBAL GAP farm (Doornbult) and a buyer's guide for the crop there.
@@ -318,14 +278,20 @@ String _tons(double kg) => (kg / 1000).toStringAsFixed(3);
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/// The fertilizer application record (REC-FV-29.01): one sheet per block
-/// and crop, a row per fertilizer, with the N, P and K (tons) it put on and
-/// a total for each month.
-Future<pw.Document> buildFertilizerRegister({required ProductionData data, required String farmId, required String farmName, required String from, required String to}) async {
+/// The fertilizer report of one field / block / nethouse and crop (the
+/// fertilizer application record, REC-FV-29.01): every fertilizer from
+/// planting to the last harvest (to today while it still grows) -- with the
+/// foliar fertilizers sprayed with the chemicals -- a row per fertilizer,
+/// with the N, P and K (tons) it put on and a total for each month.
+Future<pw.Document> buildPlantingFertilizerReport({required ProductionData data, required String farmName, required Planting planting, String? today}) async {
   final doc = pw.Document();
   final logo = await _logo();
   final products = data.productsById;
-  final groups = _groups(data, 'fertilizer', farmId, from, to);
+  final day = today ?? todayStr();
+  final block = data.block(planting.blockId);
+  final (from, to) = sprayReportPeriod(planting, day);
+  final apps = plantingFeedings(data.applications, products, planting, day);
+  final period = '${from == null ? 'Not planted yet' : 'Planted ${fmtDateDisplay(from)}'} to ${planting.harvestEnd == null ? 'today ${fmtDateDisplay(to)} (still growing)' : 'last harvest ${fmtDateDisplay(to)}'}';
   const widths = {
     0: pw.FlexColumnWidth(1),
     1: pw.FlexColumnWidth(1.6),
@@ -351,7 +317,7 @@ Future<pw.Document> buildFertilizerRegister({required ProductionData data, requi
     ])
       _head(h),
   ]);
-  for (final ((block, planting), apps) in groups.isEmpty ? [((null, null), <AgroApplication>[])] : groups) {
+  {
     final rows = <pw.TableRow>[header];
     String? month;
     var n = 0.0, p = 0.0, k = 0.0;
@@ -401,12 +367,12 @@ Future<pw.Document> buildFertilizerRegister({required ProductionData data, requi
       margin: const pw.EdgeInsets.all(22),
       header: (ctx) => pw.Column(children: [
         _docBox(logo, docNo: ProductionDocs.fertilizer, name: 'FERTILIZER APPLICATION RECORD', globalGap: isGlobalGapFarm(farmName)),
-        _subject([('CROP TYPE', planting?.label ?? (block == null ? '' : 'No crop')), ('BLOCK/FIELD/GREENHOUSE/ORCHARD NUMBER', block?.name ?? '')], right: _period(from, to)),
+        _subject([('CROP TYPE', planting.label), ('BLOCK/FIELD/GREENHOUSE/ORCHARD NUMBER', block?.name ?? '')], right: period),
       ]),
       footer: (ctx) => _pageFoot(ctx, farmName, pw.Align(alignment: pw.Alignment.centerLeft, child: _signBox('Reviewed by:'))),
       build: (ctx) => [
         if (apps.isEmpty)
-          _empty('No fertilizer applications on $farmName from ${_period(from, to)}.')
+          _empty('No fertilizer on ${block?.name ?? 'this block'} for the ${planting.label}.')
         else
           pw.Table(border: pw.TableBorder.all(color: _ink, width: 0.6), columnWidths: widths, children: rows),
       ],

@@ -12,11 +12,11 @@ import '../capture/capture_models.dart';
 import '../capture/captured_review_screen.dart';
 import '../hours/hours_payslip_preview.dart' show showPdfPreview;
 import 'application_form.dart';
+import 'chemical_finder.dart';
 import 'fields_tab.dart';
 import 'production_data.dart';
 import 'production_models.dart';
 import 'instruction_pdf.dart';
-import 'production_pdf.dart';
 import 'spray_reports.dart';
 import 'stock_tab.dart';
 
@@ -160,35 +160,25 @@ class _RegisterTabState extends State<RegisterTab> {
             OutlinedButton.icon(
               key: const Key('nutrient_report'),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => NutrientReportPage(data: data, farmId: widget.farmId, farmName: widget.farmName, from: from, to: to),
+                builder: (_) => NutrientReportPage(data: data, farmId: widget.farmId, farmName: widget.farmName),
               )),
               icon: const Icon(Icons.science_outlined),
               label: const Text('N, P, K and elements report'),
             ),
-          OutlinedButton.icon(
-            key: Key('print_${widget.kind}'),
-            onPressed: () => runOnce('production.register_pdf', () async {
-              final period = await pickPrintPeriod(context);
-              if (period == null || !context.mounted) return;
-              await showPdfPreview(
-                context,
-                () => spray
-                    ? buildSprayRegister(data: data, farmId: widget.farmId, farmName: widget.farmName, from: period.$1, to: period.$2)
-                    : buildFertilizerRegister(data: data, farmId: widget.farmId, farmName: widget.farmName, from: period.$1, to: period.$2),
-                landscape: true,
-                title: '${spray ? 'Chemical spraying record' : 'Fertilizer application record'} -- ${widget.farmName}',
-              );
-            }),
-            icon: const Icon(Icons.print_outlined),
-            label: Text(spray ? 'Print spraying record' : 'Print fertilizer record'),
-          ),
           // Each field / block and crop, from planting to the last harvest.
+          OutlinedButton.icon(
+            key: Key(spray ? 'spray_reports' : 'fertilizer_reports'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SprayReportsPage(data: data, farmId: widget.farmId, fertilizer: !spray))),
+            icon: const Icon(Icons.description_outlined),
+            label: Text(spray ? 'Spray reports per field and crop' : 'Fertilizer reports per field and crop'),
+          ),
+          // Pick a crop and the pest or disease on it: the chemicals for it.
           if (spray)
             OutlinedButton.icon(
-              key: const Key('spray_reports'),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SprayReportsPage(data: data, farmId: widget.farmId))),
-              icon: const Icon(Icons.description_outlined),
-              label: const Text('Spray reports per field and crop'),
+              key: const Key('chemical_finder'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChemicalFinderPage(data: data, farmId: widget.farmId, farmName: widget.farmName))),
+              icon: const Icon(Icons.manage_search),
+              label: const Text('Find a chemical'),
             ),
         ]),
         InstructionsCard(data: data, farmId: widget.farmId, farmName: widget.farmName, kind: widget.kind),
@@ -326,23 +316,21 @@ class _NpkTotals extends StatelessWidget {
   }
 }
 
-/// How much N, P, K and the other elements went on each field / block in
-/// a period (from the fertilizer applications and each product's
-/// analysis): kg, and kg per ha of the block.
+/// How much N, P, K and the other elements went on a field / block's crop
+/// from planting to the last harvest (to today while it grows), from the
+/// fertilizer applications -- and the foliar fertilizers sprayed with the
+/// chemicals -- and each product's analysis: kg, and kg per ha of the block.
 class NutrientReportPage extends StatefulWidget {
-  const NutrientReportPage({super.key, required this.data, required this.farmId, required this.farmName, required this.from, required this.to});
+  const NutrientReportPage({super.key, required this.data, required this.farmId, required this.farmName});
   final ProductionData data;
   final String farmId;
   final String farmName;
-  final String from;
-  final String to;
   @override
   State<NutrientReportPage> createState() => _NutrientReportPageState();
 }
 
 class _NutrientReportPageState extends State<NutrientReportPage> {
-  late String from = widget.from;
-  late String to = widget.to;
+  String? plantingId;
 
   static String _kg(double v) => v.toStringAsFixed(v < 10 ? 2 : 1);
 
@@ -350,106 +338,95 @@ class _NutrientReportPageState extends State<NutrientReportPage> {
   Widget build(BuildContext context) {
     final data = widget.data;
     final products = data.productsById;
-    // The fertilizer applications, and the foliar fertilizers sprayed with the chemicals.
-    final apps = feedingApplications(data.applications.where((a) => a.farmId == widget.farmId && a.date.compareTo(from) >= 0 && a.date.compareTo(to) <= 0), products);
-    final byBlock = <String, List<AgroApplication>>{};
-    for (final a in apps) {
-      (byBlock[a.blockId] ??= []).add(a);
-    }
-    final rows = [
-      for (final e in byBlock.entries) (data.block(e.key), e.value, elementsKg(e.value, products)),
-    ]..sort((a, b) => (a.$1?.name ?? '').toLowerCase().compareTo((b.$1?.name ?? '').toLowerCase()));
+    final today = todayStr();
+    final blocks = {for (final b in data.blocks.where((b) => b.farmId == widget.farmId)) b.id: b};
+    // The crops still growing first, then by field / block.
+    final crops = data.plantings.where((p) => blocks.containsKey(p.blockId)).toList()
+      ..sort((a, b) {
+        final open = (a.harvestEnd == null ? 0 : 1).compareTo(b.harvestEnd == null ? 0 : 1);
+        if (open != 0) return open;
+        final c = blocks[a.blockId]!.name.toLowerCase().compareTo(blocks[b.blockId]!.name.toLowerCase());
+        return c != 0 ? c : (b.plantedOn ?? '').compareTo(a.plantedOn ?? '');
+      });
+    final planting = crops.where((p) => p.id == plantingId).firstOrNull ?? crops.firstOrNull;
+    final block = planting == null ? null : blocks[planting.blockId];
+    final apps = planting == null ? const <AgroApplication>[] : plantingFeedings(data.applications, products, planting, today);
     final total = elementsKg(apps, products);
-    final elements = total.keys.toList();
     final noAnalysis = {
       for (final a in apps)
         for (final l in a.products)
           if ((products[l.productId]?.allElements ?? const {}).isEmpty) products[l.productId]?.name ?? '?',
     };
+    String cropName(Planting p) => '${blocks[p.blockId]!.name} -- ${p.label}';
     Widget head(String t) => Text(t, style: const TextStyle(fontWeight: FontWeight.w700));
-    Widget amount(double? kg, double? area) => kg == null
-        ? const Text('-', style: TextStyle(color: NaniniColors.muted))
-        : Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('${_kg(kg)} kg', style: const TextStyle(fontWeight: FontWeight.w600)),
-            if ((area ?? 0) > 0) Text('${_kg(kg / area!)} kg/ha', style: const TextStyle(color: NaniniColors.muted, fontSize: 12)),
-          ]);
+    final area = block?.area;
     return Scaffold(
       appBar: NaniniAppBar(title: 'N, P, K and elements -- ${widget.farmName}'),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('${fmtDateDisplay(from)} to ${fmtDateDisplay(to)}', style: Theme.of(context).textTheme.titleMedium),
-            OutlinedButton.icon(
-              key: const Key('nutrient_period'),
-              onPressed: () async {
-                final p = await pickPrintPeriod(context,
-                    helpText: 'Period for the report', initial: DateTimeRange(start: parseDateStr(from) ?? DateTime.now(), end: parseDateStr(to) ?? DateTime.now()));
-                if (p != null) {
-                  setState(() {
-                    from = p.$1;
-                    to = p.$2;
-                  });
-                }
-              },
-              icon: const Icon(Icons.date_range),
-              label: const Text('Change period'),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          if (apps.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(child: Text('No fertilizer applications on ${widget.farmName} in this period.', style: const TextStyle(color: NaniniColors.muted))),
+          if (crops.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No crops yet.', style: TextStyle(color: NaniniColors.muted))),
             )
           else ...[
-            if (elements.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text('The fertilizers used have no analysis yet: add their N, P, K and elements under Stock > Fertilizers.', style: TextStyle(color: NaniniColors.red)),
-              ),
-            Card(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  key: const Key('nutrient_table'),
-                  dataRowMinHeight: 52,
-                  dataRowMaxHeight: 60,
-                  columns: [
-                    DataColumn(label: head('Field / block')),
-                    DataColumn(label: head('Area'), numeric: true),
-                    DataColumn(label: head('Applications'), numeric: true),
-                    for (final e in elements) DataColumn(label: head(e), numeric: true),
-                  ],
-                  rows: [
-                    for (final (b, list, kg) in rows)
-                      DataRow(cells: [
-                        DataCell(Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(b?.name ?? '?', style: const TextStyle(fontWeight: FontWeight.w600)),
-                          Text(
-                            {for (final a in list) data.planting(a.plantingId)?.label ?? 'No crop'}.join(', '),
-                            style: const TextStyle(color: NaniniColors.muted, fontSize: 12),
-                          ),
-                        ])),
-                        DataCell(Text(fmtHa(b?.area))),
-                        DataCell(Text('${list.length}')),
-                        for (final e in elements) DataCell(amount(kg[e], b?.area)),
-                      ]),
-                    DataRow(color: WidgetStatePropertyAll(NaniniColors.line.withValues(alpha: 0.4)), cells: [
-                      DataCell(head('Total')),
-                      DataCell(Text(fmtHa(rows.fold<double>(0, (s, r) => s + (r.$1?.area ?? 0))))),
-                      DataCell(Text('${apps.length}')),
-                      for (final e in elements) DataCell(amount(total[e], null)),
-                    ]),
-                  ],
-                ),
-              ),
+            DropdownButtonFormField<String>(
+              key: const Key('nutrient_crop'),
+              isExpanded: true,
+              initialValue: planting!.id,
+              decoration: const InputDecoration(labelText: 'Field / block and crop'),
+              items: [for (final p in crops) DropdownMenuItem(value: p.id, child: Text(cropName(p), overflow: TextOverflow.ellipsis))],
+              onChanged: (v) => setState(() => plantingId = v),
             ),
-            if (noAnalysis.isNotEmpty)
+            const SizedBox(height: 10),
+            Text(
+              [
+                planting.plantedOn == null ? 'Not planted yet' : 'Planted ${fmtDateDisplay(planting.plantedOn)}',
+                planting.harvestEnd == null ? 'to today ${fmtDateDisplay(today)} (still growing)' : 'to last harvest ${fmtDateDisplay(planting.harvestEnd)}',
+                '${apps.length} ${apps.length == 1 ? 'application' : 'applications'}',
+                if ((area ?? 0) > 0) fmtHa(area),
+              ].join(' · '),
+              key: const Key('nutrient_period'),
+              style: const TextStyle(color: NaniniColors.muted),
+            ),
+            const SizedBox(height: 12),
+            if (apps.isEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text('Not counted (no analysis yet): ${noAnalysis.join(', ')} -- add it under Stock > Fertilizers.', style: const TextStyle(color: NaniniColors.amber, fontWeight: FontWeight.w600)),
-              ),
+                padding: const EdgeInsets.all(24),
+                child: Center(child: Text('No fertilizer on ${cropName(planting)} yet.', style: const TextStyle(color: NaniniColors.muted))),
+              )
+            else ...[
+              if (total.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text('The fertilizers used have no analysis yet: add their N, P, K and elements under Stock > Fertilizers.', style: TextStyle(color: NaniniColors.red)),
+                )
+              else
+                Card(
+                  child: DataTable(
+                    key: const Key('nutrient_table'),
+                    columns: [
+                      DataColumn(label: head('Element')),
+                      DataColumn(label: head('Applied'), numeric: true),
+                      DataColumn(label: head('Per ha'), numeric: true),
+                    ],
+                    rows: [
+                      for (final e in total.entries)
+                        DataRow(cells: [
+                          DataCell(Text(e.key, style: const TextStyle(fontWeight: FontWeight.w600))),
+                          DataCell(Text('${_kg(e.value)} kg')),
+                          DataCell(Text((area ?? 0) > 0 ? '${_kg(e.value / area!)} kg/ha' : '-', style: const TextStyle(color: NaniniColors.muted))),
+                        ]),
+                    ],
+                  ),
+                ),
+              if (noAnalysis.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text('Not counted (no analysis yet): ${noAnalysis.join(', ')} -- add it under Stock > Fertilizers.', style: const TextStyle(color: NaniniColors.amber, fontWeight: FontWeight.w600)),
+                ),
+            ],
           ],
         ],
       ),

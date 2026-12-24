@@ -1276,6 +1276,20 @@ List<AgroApplication> plantingSprays(List<AgroApplication> apps, Planting p, Str
   ]..sort((a, b) => a.date.compareTo(b.date) != 0 ? a.date.compareTo(b.date) : (a.startTime ?? '').compareTo(b.startTime ?? ''));
 }
 
+/// The fertilizer applications of crop [p] -- with the foliar fertilizers
+/// sprayed with the chemicals -- from planting to the last harvest (to
+/// [today] while it grows): those recorded on it, and those on its block in
+/// its period with no crop given; date order.
+List<AgroApplication> plantingFeedings(List<AgroApplication> apps, Map<String, AgroProduct> products, Planting p, String today) {
+  final (from, to) = sprayReportPeriod(p, today);
+  bool inPeriod(String d) => (from == null || d.compareTo(from) >= 0) && d.compareTo(to) <= 0;
+  return feedingApplications([
+    for (final a in apps)
+      if (a.plantingId == p.id || (a.plantingId == null && a.blockId == p.blockId && inPeriod(a.date))) a,
+  ], products)
+    ..sort((a, b) => a.date.compareTo(b.date) != 0 ? a.date.compareTo(b.date) : (a.startTime ?? '').compareTo(b.startTime ?? ''));
+}
+
 /// For the GLOBAL GAP spray report: only the chemicals on the guide
 /// [guide] (a spray with none of them left out); a chemical set to be
 /// reported as another ([AgroProduct.globalGapAs]: Villa Prime -> Syngenta
