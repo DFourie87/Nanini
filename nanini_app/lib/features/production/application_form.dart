@@ -526,7 +526,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
       padding: const EdgeInsets.only(top: 12),
       child: Text(
         [
-          '${instr ? 'Cost of what is to go on' : 'Cost of what was applied'}: ${fmtRCents(c.total)} excl. VAT${area > 0 ? ' (${fmtRCents(c.total / area)}/ha)' : ''}',
+          '${instr ? 'Cost of what is to go on' : 'Cost of what was applied'}: ${fmtRCents(c.total)}${area > 0 ? ' (${fmtRCents(c.total / area)}/ha)' : ''}',
           if (c.unpriced.isNotEmpty) 'No price yet for ${c.unpriced.join(', ')} -- not counted',
         ].join('\n'),
         key: const Key('app_cost'),

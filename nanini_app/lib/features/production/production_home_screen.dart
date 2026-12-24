@@ -186,7 +186,7 @@ class _RegisterTabState extends State<RegisterTab> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'Cost this month: ${fmtRCents(monthCost)} excl. VAT${unpriced.isEmpty ? '' : ' -- no price yet for ${unpriced.join(', ')}'}',
+              'Cost this month: ${fmtRCents(monthCost)}${unpriced.isEmpty ? '' : ' -- no price yet for ${unpriced.join(', ')}'}',
               key: Key('month_cost_${widget.kind}'),
               style: TextStyle(fontWeight: FontWeight.w700, color: unpriced.isEmpty ? NaniniColors.ink : NaniniColors.amber),
             ),
