@@ -4,13 +4,14 @@
 -- product's unit) or the label's own (e.g. 'mL/plant', 'g/100 m row').
 -- Shown on the chemical in the shed; on a spray instruction the crop and
 -- pest fill in the rate. Run once in the Supabase SQL editor; safe to run again.
+-- rate_min is the lowest rate on the label (empty when one rate), rate the highest.
 create table if not exists agro_label_uses (
   id uuid primary key default gen_random_uuid(),
   product_id uuid not null references agro_products(id) on delete cascade,
   crop text not null,
   pest text not null,
-  rate_min numeric,  -- the lowest rate on the label; empty: one rate
-  rate numeric,      -- the highest
+  rate_min numeric,
+  rate numeric,
   rate_unit text,
   remarks text,
   sort int not null default 0,
