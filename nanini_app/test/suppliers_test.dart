@@ -586,6 +586,33 @@ void main() {
     expect(find.text('In credit -- they owe us'), findsOneWidget);
   });
 
+  testWidgets('Due: amounts under R5 are not listed, but still count in the total', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final small = Supplier(id: 'sm', name: 'Small Owed');
+    final tiny = Supplier(id: 'ti', name: 'Tiny Credit');
+    final five = Supplier(id: 'fi', name: 'Five Credit');
+    final data = SuppliersData.forTest(SuppliersRepository(),
+        suppliers: [fuel, agri, small, tiny, five],
+        docs: [
+          ...docs,
+          doc('s2', 'sm', SupplierDocKind.statement, '2026-09-30', 4.99),
+          doc('s3', 'ti', SupplierDocKind.statement, '2026-09-30', -3),
+          doc('s4', 'fi', SupplierDocKind.statement, '2026-09-30', -5),
+        ],
+        payments: payments,
+        bankDate: '2026-09-30');
+    await tester.pumpWidget(MaterialApp(home: SuppliersHomeScreen(data: data)));
+    await tester.pumpAndSettle();
+    // R1 400 + R4.99 - R3 - R5.
+    expect(find.text('R1 396.99'), findsOneWidget);
+    expect(find.text('Small Owed'), findsNothing);
+    expect(find.text('Tiny Credit'), findsNothing);
+    expect(find.text('Five Credit'), findsOneWidget);
+    expect(find.text('-R5.00'), findsNWidgets(2)); // In credit: heading, Five Credit
+  });
+
   testWidgets('Purchases: totals per contra account; tap a line to allocate it', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.75;

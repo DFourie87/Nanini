@@ -15,6 +15,9 @@ class SuppliersDueScreen extends StatelessWidget {
   /// Open this supplier's page.
   final ValueChanged<String> onOpen;
 
+  /// Amounts under R5 (owed or in credit) are not listed.
+  static const _shownFrom = 4.995;
+
   @override
   Widget build(BuildContext context) {
     if (data.error != null && !data.loaded) {
@@ -31,12 +34,16 @@ class SuppliersDueScreen extends StatelessWidget {
         final day = p.dueDate.compareTo(today) <= 0 ? '' : p.dueDate;
         perDay[day] = (perDay[day] ?? 0) + p.amount;
       }
-      perDay.forEach((day, amount) => (byDay[day] ??= []).add((a.supplier.id, a.supplier.name, amount)));
+      // A line under R5 is not shown (it still counts in the total).
+      perDay.forEach((day, amount) {
+        if (amount >= _shownFrom) (byDay[day] ??= []).add((a.supplier.id, a.supplier.name, amount));
+      });
     }
     final days = byDay.keys.toList()..sort();
     final owed = accounts.where((a) => a.due > 0.005).fold<double>(0, (s, a) => s + a.due);
     final credit = accounts.where((a) => a.due < -0.005).toList()..sort((a, b) => a.due.compareTo(b.due));
     final inCredit = credit.fold<double>(0, (s, a) => s - a.due);
+    final creditShown = credit.where((a) => -a.due >= _shownFrom).toList();
     // Net: what we owe less what suppliers owe us.
     final total = (((owed - inCredit) * 100).roundToDouble()) / 100;
     final asAt = suppliersAsAt(data.bankDate, data.payments ?? const []);
@@ -96,13 +103,13 @@ class SuppliersDueScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (credit.isNotEmpty) ...[
+        if (creditShown.isNotEmpty) ...[
           const SizedBox(height: 12),
-          _heading('In credit -- they owe us', credit.fold<double>(0, (s, a) => s + a.due), NaniniColors.green),
+          _heading('In credit -- they owe us', creditShown.fold<double>(0, (s, a) => s + a.due), NaniniColors.green),
           Card(
             child: Column(
               children: [
-                for (final a in credit)
+                for (final a in creditShown)
                   ListTile(
                     dense: true,
                     title: Text(a.supplier.name, style: const TextStyle(fontWeight: FontWeight.w600)),
