@@ -820,6 +820,29 @@ void instructionTests() {
     expect((d.blockId, d.date, d.operatorName, d.products.single.productId), ('b1', '2026-12-23', 'Anna Test', 'c1'));
   });
 
+  testWidgets('Instruction on a phone: worded as still to be done; Save above the navigation bar', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.75;
+    tester.view.padding = const FakeViewPadding(top: 66, bottom: 132);
+    tester.view.viewPadding = const FakeViewPadding(top: 66, bottom: 132);
+    addTearDown(tester.view.reset);
+    final data = _data();
+    for (final kind in ['spray', 'fertilizer']) {
+      await tester.pumpWidget(MaterialApp(key: Key(kind), theme: NaniniTheme.light, home: ApplicationForm(data: data, kind: kind, farmId: 'f1', blockId: 'b1', asInstruction: true)));
+      await tester.pumpAndSettle();
+      expect(find.text(kind == 'spray' ? 'What to spray' : 'What fertilizer to put on'), findsOneWidget);
+      expect(find.text('What was sprayed'), findsNothing);
+      expect(find.text('What fertilizer went on'), findsNothing);
+      if (kind == 'fertilizer') {
+        expect(find.widgetWithText(InputDecorator, 'How to put it on'), findsOneWidget);
+        expect(find.text('Used (L / kg)'), findsNothing);
+      }
+      await tester.drag(find.byType(ListView).first, const Offset(0, -20000));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('app_save'))).bottom, lessThanOrEqualTo(2340 / 2.75 - 132 / 2.75));
+    }
+  });
+
   testWidgets('Hub: a new spray instruction -- no times, safety wear, weather or harvest date; saved as open', (tester) async {
     tester.view.physicalSize = const Size(1400, 2600);
     tester.view.devicePixelRatio = 1;

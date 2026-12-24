@@ -245,7 +245,8 @@ class _ApplicationFormState extends State<ApplicationForm> {
               ? '${widget.instruction == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} instruction'
               : '${widget.existing == null ? 'New' : 'Change'} ${spray ? 'spray' : 'fertilizer'} application'),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // The phone's navigation bar: the Save button stays above it.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         children: [
           Center(
             child: ConstrainedBox(
@@ -305,7 +306,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                       ],
                     ]),
                   ]),
-                  _Section(spray ? 'What was sprayed' : 'What fertilizer went on', [
+                  _Section(instr ? (spray ? 'What to spray' : 'What fertilizer to put on') : (spray ? 'What was sprayed' : 'What fertilizer went on'), [
                     if (products.isEmpty)
                       Text('No ${spray ? 'chemicals' : 'fertilizers'} yet: add them under Stock > Products first.', style: const TextStyle(color: NaniniColors.red)),
                     for (final (i, l) in lines.indexed) _lineRow(i, l, products, parseNum(area.text)),
@@ -343,7 +344,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
                           child: DropdownButtonFormField<String>(
                             isExpanded: true,
                             initialValue: method,
-                            decoration: const InputDecoration(labelText: 'How it went on'),
+                            decoration: InputDecoration(labelText: instr ? 'How to put it on' : 'How it went on'),
                             items: [for (final m in {...AgroApplication.fertilizerMethods, ?method}) DropdownMenuItem(value: m, child: Text(m))],
                             onChanged: (v) => setState(() => method = v),
                           ),
@@ -525,7 +526,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
       padding: const EdgeInsets.only(top: 12),
       child: Text(
         [
-          'Cost of what was applied: ${fmtRCents(c.total)} excl. VAT${area > 0 ? ' (${fmtRCents(c.total / area)}/ha)' : ''}',
+          '${instr ? 'Cost of what is to go on' : 'Cost of what was applied'}: ${fmtRCents(c.total)} excl. VAT${area > 0 ? ' (${fmtRCents(c.total / area)}/ha)' : ''}',
           if (c.unpriced.isNotEmpty) 'No price yet for ${c.unpriced.join(', ')} -- not counted',
         ].join('\n'),
         key: const Key('app_cost'),
@@ -626,7 +627,7 @@ class _ApplicationFormState extends State<ApplicationForm> {
               key: Key('app_qty_$i'),
               controller: l.qty,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: byRate ? 'Label rate (${p?.unit ?? 'L / kg'})' : 'Used (${p?.unit ?? 'L / kg'})'),
+              decoration: InputDecoration(labelText: byRate ? 'Label rate (${p?.unit ?? 'L / kg'})' : '${instr ? 'To put on' : 'Used'} (${p?.unit ?? 'L / kg'})'),
               onChanged: (_) => setState(() {}),
             ),
           ),
