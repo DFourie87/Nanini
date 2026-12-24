@@ -171,15 +171,6 @@ class _FarmMapState extends State<FarmMap> {
           if (widget.tiles) mapCredit(),
           Positioned(
             top: 10,
-            left: 10,
-            child: _MapChip(
-              icon: Icons.search,
-              label: 'Find a place',
-              onTap: _search,
-            ),
-          ),
-          Positioned(
-            top: 10,
             right: 10,
             child: Column(
               children: [
@@ -439,18 +430,6 @@ class _BlockDrawPageState extends State<BlockDrawPage> {
               _MapButton(icon: Icons.add, tooltip: 'Zoom in', onTap: () => controller.move(controller.camera.center, controller.camera.zoom + 1)),
               _MapButton(icon: Icons.remove, tooltip: 'Zoom out', onTap: () => controller.move(controller.camera.center, controller.camera.zoom - 1)),
             ]),
-          ),
-          Positioned(
-            top: 10,
-            left: 10,
-            child: _MapChip(
-              icon: Icons.search,
-              label: 'Find a place',
-              onTap: () async {
-                final place = await showDialog<LatLng>(context: context, builder: (_) => const _PlaceSearch());
-                if (place != null) controller.move(place, 16);
-              },
-            ),
           ),
           Positioned(
             left: 12,
