@@ -267,6 +267,9 @@ class RefData {
     this.moved = const [],
     this.clocked = const {},
     this.clockedFarms = const {},
+    this.payEnds = const {},
+    this.farmPayEnds = const {},
+    this.calendarHours = const {},
     this.members = const [],
     this.blocks = const [],
     this.agroProducts = const [],
@@ -310,6 +313,14 @@ class RefData {
 
   /// The farm(s) that clocked those hours ("Limpopodraai"), same keys.
   final Map<String, String> clockedFarms;
+
+  /// The Hours calendar (docs/sql/hours_calendar_phone.sql): each worker's
+  /// last day on a payslip, each farm's last pay run, and the hours in per
+  /// worker, day and farm ("employeeId|yyyy-MM-dd|farmId" -> hours) for the
+  /// last weeks.
+  final Map<String, String> payEnds;
+  final Map<String, String> farmPayEnds;
+  final Map<String, double> calendarHours;
 
   /// Pay data for the Payslips task (only sent to phones that have it).
   final Map<String, dynamic>? payJson;
@@ -359,6 +370,19 @@ class RefData {
         for (final c in (j['clocked'] as List?) ?? const [])
           if (c is Map && c['farms'] is String && (c['farms'] as String).isNotEmpty) '${c['employee_id']}|${c['date']}': c['farms'] as String,
       },
+      payEnds: {
+        for (final c in ((j['hours_calendar'] as Map?)?['paid'] as List?) ?? const [])
+          if (c is Map && c['employee_id'] != null && c['date'] != null) '${c['employee_id']}': '${c['date']}'.substring(0, 10),
+      },
+      farmPayEnds: {
+        for (final c in ((j['hours_calendar'] as Map?)?['farm_paid'] as List?) ?? const [])
+          if (c is Map && c['farm_id'] != null && c['date'] != null) '${c['farm_id']}': '${c['date']}'.substring(0, 10),
+      },
+      calendarHours: {
+        for (final c in ((j['hours_calendar'] as Map?)?['hours'] as List?) ?? const [])
+          if (c is Map && c['employee_id'] != null && c['date'] != null)
+            '${c['employee_id']}|${'${c['date']}'.substring(0, 10)}|${c['farm_id'] ?? ''}': (c['hours'] as num?)?.toDouble() ?? 0,
+      },
     );
   }
 
@@ -384,5 +408,13 @@ class RefData {
             {'employee_id': e.key.split('|').first, 'date': e.key.split('|').last, 'hours': e.value, 'farms': ?clockedFarms[e.key]},
         ],
         'pay': ?payJson,
+        'hours_calendar': {
+          'paid': [for (final e in payEnds.entries) {'employee_id': e.key, 'date': e.value}],
+          'farm_paid': [for (final e in farmPayEnds.entries) {'farm_id': e.key, 'date': e.value}],
+          'hours': [
+            for (final e in calendarHours.entries)
+              {'employee_id': e.key.split('|')[0], 'date': e.key.split('|')[1], 'farm_id': e.key.split('|')[2], 'hours': e.value},
+          ],
+        },
       };
 }

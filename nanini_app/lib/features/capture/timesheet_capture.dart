@@ -235,6 +235,17 @@ Future<void> applyTimesheetCapture(CaptureEntry entry, TimesheetApproval a) asyn
 /// The hub's lines for a timesheet entry in the Captured list.
 List<String> timesheetDetailLines(CaptureEntry e) {
   final p = e.payload;
+  // Hours > HOURS CALENDAR on a phone: the boxes changed.
+  if (p['kind'] == 'calendar') {
+    final c = ((p['checked'] as Map?) ?? const {}).cast<String, dynamic>();
+    final lines = ((c['lines'] as List?) ?? const []).cast<Map>();
+    final people = {for (final l in lines) l['employee_id']}.length;
+    final days = [for (final l in lines) '${l['date']}']..sort();
+    return [
+      'Hours calendar ${c['farm_name'] ?? ''}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'} changed, $people ${people == 1 ? 'worker' : 'workers'}',
+      if (days.isNotEmpty) 'Days ${days.first} to ${days.last} -- each replaces that day\'s hours at the farm',
+    ];
+  }
   final read = TimesheetRead.fromPayload(p);
   if (read == null) {
     final error = p['read_error'] as String?;

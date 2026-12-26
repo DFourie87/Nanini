@@ -136,6 +136,14 @@ class CaptureStore extends ChangeNotifier {
         total = replace ? h : (total ?? 0) + h;
       }
     }
+    // A checked timesheet page or the hours calendar: that day's hours become these.
+    for (final e in queue) {
+      final c = e.payload['checked'];
+      if (e.module != CaptureModule.timesheet || c is! Map) continue;
+      for (final l in ((c['lines'] as List?) ?? const []).cast<Map>()) {
+        if (l['employee_id'] == employeeId && l['date'] == date) total = (l['hours'] as num?)?.toDouble() ?? 0;
+      }
+    }
     return total;
   }
 
@@ -440,6 +448,14 @@ class CaptureStore extends ChangeNotifier {
         json['suppliers'] = await sb.rpc('capture_suppliers', params: {'p_device_id': deviceId});
       } catch (e) {
         debugPrint('Capture suppliers: $e');
+      }
+    }
+    if (tasks.contains(CaptureTask.hours)) {
+      // docs/sql/hours_calendar_phone.sql: until it's run, the Hours calendar has no pay dates or hours in.
+      try {
+        json['hours_calendar'] = await sb.rpc('capture_hours_calendar', params: {'p_device_id': deviceId});
+      } catch (e) {
+        debugPrint('Capture hours calendar: $e');
       }
     }
     if (tasks.contains(CaptureTask.production)) {

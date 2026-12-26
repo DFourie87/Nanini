@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nanini_app/capture_app/capture_store.dart';
+import 'package:nanini_app/capture_app/flows/hours_calendar_flow.dart';
+import 'package:nanini_app/capture_app/ref_data.dart';
+import 'package:nanini_app/features/capture/capture_models.dart';
+import 'package:nanini_app/features/capture/timesheet_capture.dart';
+import 'package:provider/provider.dart';
+
+const farm = RefItem('f2', 'Farm Testvlei');
+
+RefData _ref() => RefData(
+      farms: const [RefItem('f1', 'Farm Proefplaas'), farm],
+      people: const [
+        RefPerson(id: 'p1', name: 'Anna Test', farmId: 'f2'),
+        RefPerson(id: 'p2', name: 'Ben Test', farmId: 'f2'),
+        RefPerson(id: 'p3', name: 'Carl Visitor', farmId: 'f1'),
+      ],
+      groups: const [],
+      tanks: const [],
+      vehicles: const [],
+      activities: const [],
+      shopItems: const [],
+      // Anna paid up to Fri 4 Dec, Ben never: the farm's last pay run 4 Dec.
+      payEnds: const {'p1': '2026-12-04'},
+      farmPayEnds: const {'f2': '2026-12-04', 'f1': '2026-11-27'},
+      calendarHours: const {
+        'p1|2026-12-07|f2': 8.5,
+        'p2|2026-12-08|f1': 9, // at the other farm
+        'p3|2026-12-08|f2': 4, // the other farm's worker, here
+        'p1|2026-12-01|f2': 8, // paid, before the period
+      },
+    );
+
+void main() {
+  test('Phone calendar: the pay period from the farm\'s last pay; hours here, at another farm, and this phone\'s not yet in', () {
+    final pending = CaptureEntry(
+      id: 'q1',
+      module: CaptureModule.timesheet,
+      payload: {
+        'kind': 'calendar',
+        'checked': {
+          'farm_id': 'f2',
+          'lines': [
+            {'employee_id': 'p2', 'date': '2026-12-07', 'hours': 6},
+          ],
+        },
+      },
+      summary: '',
+      capturedAt: DateTime(2026, 12, 9),
+    );
+    final g = phoneHoursCalendar(ref: _ref(), farmId: 'f2', today: '2026-12-09', pending: [pending]);
+    final c = g.calendar;
+    expect(c.days, ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    expect(g.rows.map((p) => p.id), ['p1', 'p2', 'p3']);
+    expect(c.hoursAt('p1', '2026-12-07'), 8.5);
+    expect(c.hoursAt('p2', '2026-12-07'), 6);
+    expect(c.hoursAt('p3', '2026-12-08'), 4);
+    expect(c.otherFarm('p2', '2026-12-08'), ('Farm Proefplaas', 9.0));
+    expect(c.paid('p1', '2026-12-04'), isTrue);
+    expect(calendarWeeks(c.days), [
+      ['2026-12-05', '2026-12-06'],
+      ['2026-12-07', '2026-12-08', '2026-12-09'],
+    ]);
+  });
+
+  testWidgets('HOURS CALENDAR: a box typed, same hours for all, sent as a checked page of the farm', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final store = CaptureStore.forTest(_ref());
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
+    await tester.pumpAndSettle();
+    // This week first: Mon 7 to Wed 9 Dec; Ben's 8th is at the other farm (locked).
+    expect(find.text('7 Dec to 9 Dec'), findsOneWidget);
+    expect(find.byKey(const Key('cal_p2_2026-12-08')), findsNothing);
+    expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-07'))).controller!.text, '8½');
+    await tester.enterText(find.byKey(const Key('cal_p1_2026-12-07')), '7.5');
+    await tester.pump();
+    expect(find.text('SEND 1 CHANGE'), findsOneWidget);
+    // Same hours for all: 8, the whole period, Monday to Friday, empty boxes only.
+    await tester.tap(find.byKey(const Key('same_for_all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('same_hours')), '8');
+    await tester.tap(find.text('FILL FOR ALL 3'));
+    await tester.pumpAndSettle();
+    // Anna 8 + 9, Ben 7 + 9, Carl 7 + 9 (his 8th has hours already).
+    expect(find.text('SEND 7 CHANGES'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('cal_p3_2026-12-08'))).controller!.text, '4');
+    // Last week: Sat and Sun, not filled.
+    await tester.tap(find.byKey(const Key('week_back')));
+    await tester.pumpAndSettle();
+    expect(find.text('5 Dec to 6 Dec'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-05'))).controller!.text, '');
+    await tester.tap(find.text('SEND 7 CHANGES'));
+    await tester.pumpAndSettle();
+    final e = store.queue.single;
+    expect(e.module, CaptureModule.timesheet);
+    final c = (e.payload['checked'] as Map).cast<String, dynamic>();
+    expect(c['farm_id'], 'f2');
+    final lines = [for (final l in (c['lines'] as List).cast<Map>()) '${l['employee_id']} ${l['date']} ${l['hours']}'];
+    expect(lines, containsAll(['p1 2026-12-07 7.5', 'p1 2026-12-08 8.0', 'p2 2026-12-07 8.0', 'p3 2026-12-09 8.0']));
+    expect(lines.length, 7);
+    // The hub's Captured list says what it was.
+    expect(timesheetDetailLines(e).first, 'Hours calendar Farm Testvlei: 7 days changed, 3 workers');
+    // The phone counts these hours as in for that day.
+    expect(store.clockedHours('p1', '2026-12-07'), 7.5);
+  });
+}

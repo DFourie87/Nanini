@@ -6,6 +6,7 @@ import '../../theme/nanini_theme.dart';
 import '../capture_store.dart';
 import '../capture_widgets.dart';
 import '../ref_data.dart';
+import 'hours_calendar_flow.dart';
 import 'timesheet_flow.dart';
 import 'work_groups_flow.dart';
 import '../../core/run_once.dart';
@@ -160,6 +161,14 @@ class _HoursFlowState extends State<HoursFlow> {
                 setState(() => mode = _Mode.fix);
                 next();
               },
+            ),
+            const SizedBox(height: 12),
+            // The farm's pay period as a calendar: type each worker's hours per day.
+            BigChoice(
+              emoji: '🗓️',
+              label: 'HOURS CALENDAR',
+              sub: farm == null ? null : "Type each day's hours for ${farm!.name}'s pay period",
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HoursCalendarFlow(farm: farm!))),
             ),
             const SizedBox(height: 12),
             // A filled-in printed timesheet of the farm just chosen: a photo of each page.
