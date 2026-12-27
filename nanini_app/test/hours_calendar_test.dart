@@ -81,7 +81,7 @@ void main() {
     expect(calendarDays('2026-11-29', '2026-12-02'), ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
   });
 
-  test('The hub calendar: the pay period from the earliest last pay; the farm\'s hours; paid and other-farm days locked', () {
+  test('The hub calendar: the pay period from the first day not paid; the farm\'s hours; paid and other-farm days locked', () {
     final g = hubHoursCalendar(
       farmId: 'fa',
       payUpTo: '2026-12-06',
@@ -97,7 +97,8 @@ void main() {
       farmNames: {'fa': 'Testvlei', 'fb': 'Proefplaas'},
     );
     final c = g.calendar;
-    expect(c.days.first, '2026-11-29');
+    // The farm last paid up to 30 Nov; Anna's 30 Nov is not paid yet.
+    expect(c.days.first, '2026-11-30');
     expect(c.days.last, '2026-12-06');
     // Sorted by surname (no surname first); Carl worked here, Dora didn't.
     expect(g.rows.map((e) => e.firstName), ['Carl', 'Ben', 'Anna']);
@@ -108,6 +109,20 @@ void main() {
     expect(c.paid('a', '2026-11-30'), isFalse);
     expect(c.otherFarm('b', '2026-12-02'), ('Proefplaas', 9.0));
     expect(c.locked('b', '2026-12-02'), isTrue);
+  });
+
+  test('The hub calendar: a worker last paid months ago with nothing owing does not move the period', () {
+    ({HoursCalendar calendar, List<Employee> rows}) cal(List<HoursEntry> entries) => hubHoursCalendar(
+          farmId: 'fa',
+          payUpTo: '2026-12-27',
+          employees: [emp('a', 'Anna', 'fa'), emp('z', 'Zed', 'fa')],
+          entries: entries,
+          payslips: [paid('a', 'fa', '2026-12-23'), paid('z', 'fa', '2026-08-14')],
+          farmNames: {'fa': 'Testvlei'},
+        );
+    expect(cal(const []).calendar.days.first, '2026-12-24');
+    // Zed back with hours on 20 Dec not paid: from then.
+    expect(cal([hrs('z', '2026-12-20', 8, farm: 'fa')]).calendar.days.first, '2026-12-20');
   });
 
   test('Same hours for all: Monday to Friday, empty boxes only unless over them; locked skipped', () {
@@ -135,7 +150,8 @@ void main() {
     final data = HoursData.forTest(
       repo,
       employees: [emp('a', 'Anna', 'fa'), emp('b', 'Ben', 'fa'), emp('c', 'Carl', 'fb', surname: 'Visitor')],
-      entries: [hrs('a', '2026-12-01', 8, farm: 'fa', group: 'Packhouse')],
+      // Anna's 30 Nov not paid yet: the period starts there.
+      entries: [hrs('a', '2026-11-30', 8, farm: 'fa'), hrs('a', '2026-12-01', 8, farm: 'fa', group: 'Packhouse')],
       payslips: [paid('a', 'fa', '2026-11-29'), paid('b', 'fa', '2026-11-30')],
       farms: [farmA, farmB],
     );
