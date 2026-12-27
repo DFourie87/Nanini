@@ -392,6 +392,12 @@ List<String> captureDetailLines(CaptureEntry e) {
       return switch (p['action']) {
         'add' => ['New worker', ...fields],
         'remove' => ['${p['employee_name']} has left -- approving removes them from Employees > List'],
+        // REMOVE EMPLOYEE on the phone's hours calendar: in at once when all
+        // their hours are paid; waiting here only when they weren't.
+        'left' => [
+          '${p['employee_name']} has left ${p['farm_name'] ?? ''} on ${p['left_on'] ?? ''}',
+          'Not in yet: check all their hours are paid, then approve to mark them as left',
+        ],
         _ => ['Change for ${p['employee_name']}', ...fields],
       };
     case CaptureModule.spray:

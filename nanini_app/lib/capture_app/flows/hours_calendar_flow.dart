@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/formatters.dart';
 import '../../core/run_once.dart';
 import '../../features/capture/capture_models.dart';
+import '../../features/employees/employees_models.dart';
 import '../../features/hours/hours_calendar.dart';
 import '../../theme/nanini_theme.dart';
 import '../capture_store.dart';
@@ -18,12 +19,13 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 /// last pay run) up to [today]: the hours already in at the farm -- with
 /// this phone's hours not yet in the office's -- paid days, and days at
 /// another farm. Rows: the farm's workers, anyone else with hours here in
-/// the period, and [added].
+/// the period, then [newWorkers] (added on this phone, not sent yet).
+/// Workers this phone sent as left are not shown.
 ({HoursCalendar calendar, List<RefPerson> rows}) phoneHoursCalendar({
   required RefData ref,
   required String farmId,
   required String today,
-  Iterable<String> added = const [],
+  List<RefPerson> newWorkers = const [],
   Iterable<CaptureEntry> pending = const [],
 }) {
   final own = ref.people.where((p) => p.farmId == farmId).toList();
@@ -80,12 +82,16 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     }
   }
   final byId = {for (final p in ref.people) p.id: p};
+  final left = {
+    for (final e in pending)
+      if (e.module == CaptureModule.employee && e.payload['action'] == 'left') '${e.payload['employee_id']}',
+  };
   final ids = {
     for (final p in own) p.id,
     for (final e in here.entries) if (e.value.abs() > 0.001 && byId.containsKey(e.key.$1)) e.key.$1,
-    for (final id in added) if (byId.containsKey(id)) id,
-  };
+  }..removeAll(left);
   final rows = [for (final id in ids) byId[id]!]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  rows.addAll(newWorkers);
   return (
     calendar: HoursCalendar(
       farmId: farmId,
@@ -97,6 +103,32 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     rows: rows,
   );
 }
+
+/// A worker's first day with hours not paid yet: from the office (all
+/// farms, all time), this phone's hours not yet in, and boxes changed here
+/// not sent. Null: all their hours are paid.
+String? phoneUnpaidFrom({
+  required RefData ref,
+  required HoursCalendar calendar,
+  required Map<(String, String), double> changes,
+  required String employeeId,
+}) {
+  final paid = ref.payEnds[employeeId];
+  bool after(String day) => paid == null || day.compareTo(paid) > 0;
+  final days = [
+    ?ref.unpaidFrom[employeeId],
+    for (final e in calendar.here.entries)
+      if (e.key.$1 == employeeId && e.value > 0.001 && after(e.key.$2) && !changes.containsKey(e.key)) e.key.$2,
+    for (final e in calendar.elsewhere.entries)
+      if (e.key.$1 == employeeId && after(e.key.$2)) e.key.$2,
+    for (final e in changes.entries)
+      if (e.key.$1 == employeeId && e.value > 0.001 && after(e.key.$2)) e.key.$2,
+  ]..sort();
+  return days.firstOrNull;
+}
+
+/// "Fri 4 Dec 2026".
+String _dayLabel(String d) => '${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][parseDateStr(d)!.weekday - 1]} ${fmtDateDisplay(d)}';
 
 /// Hours in a phone box: decimals (8.5), never halves.
 String _fmt(double? h) => fmtCalendarHours(h, decimal: true);
@@ -129,7 +161,9 @@ class HoursCalendarFlow extends StatefulWidget {
 class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   final changes = <(String, String), double>{};
   final bad = <(String, String)>{};
-  final added = <String>[];
+  /// New employees added here (ADD A WORKER): their details, with a key
+  /// ("new:1") their hours are sent under.
+  final newWorkers = <Map<String, dynamic>>[];
   final _boxes = <(String, String), TextEditingController>{};
   int? week;
 
@@ -139,7 +173,9 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
         ref: store.ref,
         farmId: widget.farm.id,
         today: _today,
-        added: added,
+        newWorkers: [
+          for (final w in newWorkers) RefPerson(id: w['key'] as String, name: '${w['name']} ${w['surname'] ?? ''}'.trim(), farmId: widget.farm.id),
+        ],
         pending: [...store.queue, ...store.sent.where((e) => e.status == 'pending' || e.status == 'approving')],
       );
 
@@ -173,13 +209,20 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     });
   }
 
+  int get _changeCount => changes.length + newWorkers.length;
+
   Future<void> _back() async {
-    if (changes.isEmpty) return Navigator.of(context).pop();
+    if (_changeCount == 0) return Navigator.of(context).pop();
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Leave without sending?', style: TextStyle(fontSize: 22)),
-        content: Text('${changes.length} ${changes.length == 1 ? 'box is' : 'boxes are'} changed and not sent.', style: const TextStyle(fontSize: 18)),
+        content: Text(
+            '${[
+              if (changes.isNotEmpty) '${changes.length} ${changes.length == 1 ? 'box is' : 'boxes are'} changed',
+              if (newWorkers.isNotEmpty) '${newWorkers.length} new ${newWorkers.length == 1 ? 'employee is' : 'employees are'} added',
+            ].join(' and ')}, not sent.',
+            style: const TextStyle(fontSize: 18)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('STAY', style: TextStyle(fontSize: 18))),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('LEAVE', style: TextStyle(fontSize: 18))),
@@ -190,11 +233,11 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   }
 
   Future<void> _sameForAll(HoursCalendar cal, List<RefPerson> rows) async {
-    final r = await Navigator.of(context).push<_Fill>(MaterialPageRoute(builder: (_) => _SameHoursPage(days: cal.days, workers: rows.length)));
+    final r = await Navigator.of(context).push<_Fill>(MaterialPageRoute(builder: (_) => _SameHoursPage(farm: widget.farm, days: cal.days, workers: rows)));
     if (r == null || !mounted) return;
     final next = fillSameHours(
       calendar: cal,
-      employeeIds: rows.map((p) => p.id),
+      employeeIds: r.ids,
       changes: changes,
       hours: r.hours,
       from: r.from,
@@ -213,24 +256,44 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     });
   }
 
-  Future<void> _addWorker(RefData ref, List<RefPerson> rows) async {
-    final on = {for (final p in rows) p.id};
-    final p = await Navigator.of(context).push<RefPerson>(MaterialPageRoute(
-      builder: (ctx) => StepPage(
-        task: _task,
-        step: 1,
-        steps: 1,
-        question: 'Who else worked at ${widget.farm.name}?',
-        onBack: () => Navigator.pop(ctx),
-        child: PersonPicker(farmId: widget.farm.id, people: ref.people.where((p) => !on.contains(p.id)).toList(), onPick: (p) => Navigator.pop(ctx, p)),
+  /// ADD A WORKER: a new employee at the farm, as in Employees > List.
+  Future<void> _addWorker(RefData ref) async {
+    final w = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+      builder: (_) => _NewEmployeePage(farm: widget.farm, ref: ref, alsoNew: newWorkers),
+    ));
+    if (w == null || !mounted) return;
+    var n = newWorkers.length + 1;
+    while (newWorkers.any((x) => x['key'] == 'new:$n')) {
+      n++;
+    }
+    setState(() => newWorkers.add({'key': 'new:$n', ...w}));
+  }
+
+  /// REMOVE EMPLOYEE: someone of the farm whose hours are all paid.
+  Future<void> _removeEmployee(CaptureStore store, HoursCalendar cal, List<RefPerson> rows) async {
+    final gone = await Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) => _RemoveEmployeePage(
+        farm: widget.farm,
+        today: _today,
+        workers: [for (final p in rows) if (p.farmId == widget.farm.id && !p.id.startsWith('new:')) p],
+        paidUpTo: (id) => store.ref.payEnds[id],
+        unpaidFrom: (id) => phoneUnpaidFrom(ref: store.ref, calendar: cal, changes: changes, employeeId: id),
       ),
     ));
-    if (p != null && mounted) setState(() => added.add(p.id));
+    if (gone == null || !mounted) return;
+    // Their boxes changed here (to nothing -- all paid) go with them.
+    setState(() {
+      changes.removeWhere((k, _) => k.$1 == gone);
+      bad.removeWhere((k) => k.$1 == gone);
+    });
   }
 
   Future<void> _send(CaptureStore store, List<RefPerson> rows) async {
     if (bad.isNotEmpty) return showNeed(context, 'Some boxes are not hours (in red): type a number like 8 or 8.5, or leave it empty.');
-    final names = {for (final p in store.ref.people) p.id: p.name};
+    final names = {
+      for (final p in store.ref.people) p.id: p.name,
+      for (final w in newWorkers) w['key']: '${w['name']} ${w['surname'] ?? ''}'.trim(),
+    };
     final lines = [
       for (final e in changes.entries.toList()..sort((a, b) => a.key.$2.compareTo(b.key.$2)))
         {'employee_id': e.key.$1, 'employee_name': names[e.key.$1] ?? '', 'date': e.key.$2, 'hours': e.value},
@@ -240,9 +303,12 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       CaptureModule.timesheet,
       {
         'kind': 'calendar',
-        'checked': {'farm_id': widget.farm.id, 'farm_name': widget.farm.name, 'new_workers': const [], 'lines': lines},
+        'checked': {'farm_id': widget.farm.id, 'farm_name': widget.farm.name, 'new_workers': newWorkers, 'lines': lines},
       },
-      'Hours calendar ${widget.farm.name}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'}, $people ${people == 1 ? 'worker' : 'workers'}',
+      [
+        'Hours calendar ${widget.farm.name}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'}, $people ${people == 1 ? 'worker' : 'workers'}',
+        if (newWorkers.isNotEmpty) '${newWorkers.length} new ${newWorkers.length == 1 ? 'employee' : 'employees'}',
+      ].join(', '),
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SavedScreen(task: 'hours', another: (_) => HoursCalendarFlow(farm: widget.farm))));
@@ -255,7 +321,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     final cal = g.calendar;
     final weeks = calendarWeeks(cal.days);
     final w = (week ?? weeks.length - 1).clamp(0, weeks.isEmpty ? 0 : weeks.length - 1);
-    final n = changes.length;
+    final n = _changeCount;
     // The keyboard up (typing hours): the buttons below stay away, not over the calendar.
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return StepPage(
@@ -304,19 +370,37 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                   child: OutlinedButton(
                     key: const Key('same_for_all'),
                     onPressed: () => runOnce('hours_calendar.fill', () => _sameForAll(cal, g.rows)),
-                    child: const Text('SAME HOURS FOR ALL', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    child: const Text('SAME HOURS', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
-                  height: 54,
-                  child: OutlinedButton.icon(
-                    key: const Key('add_a_worker'),
-                    onPressed: () => runOnce('hours_calendar.add', () => _addWorker(store.ref, g.rows)),
-                    icon: const Icon(Icons.person_add_alt, size: 26),
-                    label: const Text('ADD A WORKER', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                Row(children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: OutlinedButton.icon(
+                        key: const Key('add_a_worker'),
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+                        onPressed: () => runOnce('hours_calendar.add', () => _addWorker(store.ref)),
+                        icon: const Icon(Icons.person_add_alt, size: 22),
+                        label: const FittedBox(child: Text('ADD A WORKER', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: OutlinedButton.icon(
+                        key: const Key('remove_employee'),
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+                        onPressed: () => runOnce('hours_calendar.remove', () => _removeEmployee(store, cal, g.rows)),
+                        icon: const Icon(Icons.person_remove_alt_1_outlined, size: 22),
+                        label: const FittedBox(child: Text('REMOVE EMPLOYEE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                      ),
+                    ),
+                  ),
+                ]),
                 ],
               ],
             ),
@@ -367,7 +451,16 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                             alignment: Alignment.centerLeft,
                             child: Padding(
                               padding: const EdgeInsets.only(left: 4),
-                              child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.1)),
+                              child: Text.rich(
+                                TextSpan(children: [
+                                  TextSpan(text: p.name),
+                                  if (p.id.startsWith('new:'))
+                                    const TextSpan(text: '\nNEW', style: TextStyle(fontSize: 11, color: NaniniColors.rustDark, fontWeight: FontWeight.w800)),
+                                ]),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 15, height: 1.1),
+                              ),
                             ),
                           ),
                           w: nameW,
@@ -421,14 +514,16 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   }
 }
 
-typedef _Fill = ({double hours, String from, String to, bool weekdaysOnly, bool overwrite});
+typedef _Fill = ({double hours, String from, String to, bool weekdaysOnly, bool overwrite, List<String> ids});
 
-/// SAME HOURS FOR ALL: the hours, from and to which day, Monday to Friday
-/// only, and whether over boxes already filled in.
+/// SAME HOURS: the hours, from and to which day, Monday to Friday only,
+/// whether over boxes already filled in, and the workers who get them
+/// (all ticked at first).
 class _SameHoursPage extends StatefulWidget {
-  const _SameHoursPage({required this.days, required this.workers});
+  const _SameHoursPage({required this.farm, required this.days, required this.workers});
+  final RefItem farm;
   final List<String> days;
-  final int workers;
+  final List<RefPerson> workers;
   @override
   State<_SameHoursPage> createState() => _SameHoursPageState();
 }
@@ -437,14 +532,13 @@ class _SameHoursPageState extends State<_SameHoursPage> {
   final hours = TextEditingController();
   late String from = widget.days.first, to = widget.days.last;
   bool weekdaysOnly = true, overwrite = false;
+  late final ticked = {for (final p in widget.workers) p.id};
 
   @override
   void dispose() {
     hours.dispose();
     super.dispose();
   }
-
-  String _label(String d) => '${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][parseDateStr(d)!.weekday - 1]} ${fmtDateDisplay(d)}';
 
   @override
   Widget build(BuildContext context) {
@@ -459,25 +553,42 @@ class _SameHoursPageState extends State<_SameHoursPage> {
                 isExpanded: true,
                 value: value,
                 style: big.copyWith(color: NaniniColors.ink),
-                items: [for (final d in widget.days) DropdownMenuItem(value: d, child: Text(_label(d)))],
+                items: [for (final d in widget.days) DropdownMenuItem(value: d, child: Text(_dayLabel(d)))],
                 onChanged: (v) => setState(() => set(v!)),
               ),
             ),
           ]),
         );
+    Widget tick(Key key, String label, bool value, ValueChanged<bool> set) => CheckboxListTile(
+          key: key,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: value,
+          onChanged: (v) => setState(() => set(v ?? false)),
+          title: Text(label, style: big),
+        );
+    final n = ticked.length;
     return StepPage(
       task: _task,
       step: 1,
       steps: 1,
-      question: 'Same hours for all workers:',
+      question: 'Same hours for:',
       onBack: () => Navigator.pop(context),
-      nextLabel: 'FILL FOR ALL ${widget.workers}',
+      nextLabel: 'FILL FOR $n ${n == 1 ? 'WORKER' : 'WORKERS'}',
       nextIcon: Icons.done_all,
       onNext: () {
         final h = parseCalendarHours(hours.text);
         if (h == null || h.isNaN || h <= 0) return showNeed(context, 'Type the hours first (e.g. 8 or 8.5).');
         if (from.compareTo(to) > 0) return showNeed(context, 'The "from" day is after the "to" day.');
-        Navigator.pop<_Fill>(context, (hours: h, from: from, to: to, weekdaysOnly: weekdaysOnly, overwrite: overwrite));
+        if (ticked.isEmpty) return showNeed(context, 'Tick the workers who get these hours.');
+        Navigator.pop<_Fill>(context, (
+          hours: h,
+          from: from,
+          to: to,
+          weekdaysOnly: weekdaysOnly,
+          overwrite: overwrite,
+          ids: [for (final p in widget.workers) if (ticked.contains(p.id)) p.id],
+        ));
       },
       child: ListView(children: [
         Row(children: [
@@ -497,24 +608,250 @@ class _SameHoursPageState extends State<_SameHoursPage> {
         const SizedBox(height: 14),
         day('From:', from, (v) => from = v, const Key('same_from')),
         day('To:', to, (v) => to = v, const Key('same_to')),
-        CheckboxListTile(
-          key: const Key('same_weekdays'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: weekdaysOnly,
-          onChanged: (v) => setState(() => weekdaysOnly = v ?? true),
-          title: const Text('Monday to Friday only', style: big),
-        ),
-        CheckboxListTile(
-          key: const Key('same_overwrite'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: overwrite,
-          onChanged: (v) => setState(() => overwrite = v ?? false),
-          title: const Text('Also over boxes already filled in', style: big),
-        ),
+        tick(const Key('same_weekdays'), 'Monday to Friday only', weekdaysOnly, (v) => weekdaysOnly = v),
+        tick(const Key('same_overwrite'), 'Also over boxes already filled in', overwrite, (v) => overwrite = v),
         const Text('Paid days and days at another farm are skipped. Change any box after filling.', style: TextStyle(fontSize: 16, color: NaniniColors.muted)),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: Text('Workers (${widget.farm.name})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+          TextButton(key: const Key('same_all'), onPressed: () => setState(() => ticked.addAll(widget.workers.map((p) => p.id))), child: const Text('ALL', style: TextStyle(fontSize: 17))),
+          TextButton(key: const Key('same_none'), onPressed: () => setState(ticked.clear), child: const Text('NONE', style: TextStyle(fontSize: 17))),
+        ]),
+        for (final p in widget.workers)
+          tick(Key('same_worker_${p.id}'), p.name, ticked.contains(p.id), (v) => v ? ticked.add(p.id) : ticked.remove(p.id)),
       ]),
     );
   }
+}
+
+/// ADD A WORKER: a new employee at the farm, with what Employees > List in
+/// the hub has for one. Pops {name, surname, full_names, id_or_passport,
+/// income_tax_no, group_id, group_name, payment_method, bank_name,
+/// bank_account_no, phone_number}; in the list once the hours are sent.
+class _NewEmployeePage extends StatefulWidget {
+  const _NewEmployeePage({required this.farm, required this.ref, required this.alsoNew});
+  final RefItem farm;
+  final RefData ref;
+
+  /// Added already, not sent yet.
+  final List<Map<String, dynamic>> alsoNew;
+  @override
+  State<_NewEmployeePage> createState() => _NewEmployeePageState();
+}
+
+class _NewEmployeePageState extends State<_NewEmployeePage> {
+  final name = TextEditingController();
+  final fullNames = TextEditingController();
+  final surname = TextEditingController();
+  final idNo = TextEditingController();
+  final taxNo = TextEditingController();
+  final bank = TextEditingController();
+  final account = TextEditingController();
+  final phone = TextEditingController();
+  String? groupId;
+  String? method;
+
+  late final groups = farmUsesWorkGroups(widget.farm.name) ? [for (final g in widget.ref.groups) if (g.farmId == widget.farm.id) g] : const <RefItem>[];
+
+  @override
+  void dispose() {
+    for (final c in [name, fullNames, surname, idNo, taxNo, bank, account, phone]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _field(String label, TextEditingController c, Key key, {TextInputType? keyboard}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(
+          key: key,
+          controller: c,
+          keyboardType: keyboard,
+          textCapitalization: keyboard == null ? TextCapitalization.words : TextCapitalization.none,
+          style: const TextStyle(fontSize: 20),
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+
+  void _confirm() {
+    final problem = employeeDetailsProblem(name: name.text, idOrPassport: idNo.text, fullNames: fullNames.text, surname: surname.text);
+    if (problem != null) return showNeed(context, problem);
+    if (method == null) return showNeed(context, 'How are they paid? Bank, ATM or Cash');
+    if (method == 'atm' && phone.text.trim().isEmpty) return showNeed(context, 'Paid by ATM: type their phone number');
+    final id = idNo.text.replaceAll(' ', '').toUpperCase();
+    if (id.isNotEmpty) {
+      final same = widget.ref.people.where((p) => (p.idOrPassport ?? '').replaceAll(' ', '').toUpperCase() == id).firstOrNull;
+      if (same != null) return showNeed(context, 'That ID / passport number is already ${same.name}\'s.');
+      if (widget.alsoNew.any((w) => '${w['id_or_passport'] ?? ''}'.toUpperCase() == id)) return showNeed(context, 'That ID / passport number is already added.');
+    }
+    String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    Navigator.pop(context, <String, dynamic>{
+      'name': name.text.trim(),
+      'surname': t(surname),
+      'full_names': t(fullNames),
+      'id_or_passport': id.isEmpty ? null : id,
+      'income_tax_no': taxNo.text.replaceAll(' ', '').isEmpty ? null : taxNo.text.replaceAll(' ', ''),
+      'group_id': groupId,
+      'group_name': groups.where((g) => g.id == groupId).firstOrNull?.name,
+      'payment_method': method,
+      'bank_name': method == 'bank' ? t(bank) : null,
+      'bank_account_no': method == 'bank' ? t(account) : null,
+      'phone_number': method == 'atm' ? t(phone) : null,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => StepPage(
+        task: 'New employee',
+        step: 1,
+        steps: 1,
+        question: 'New employee at ${widget.farm.name}',
+        hint: 'As on their ID. They go in Employees > List when the hours are sent.',
+        onBack: () => Navigator.of(context).pop(),
+        onNext: _confirm,
+        nextLabel: 'CONFIRM',
+        nextIcon: Icons.check,
+        child: ListView(children: [
+          _field('Known as *', name, const Key('new_name')),
+          _field('Full names (as on ID)', fullNames, const Key('new_full_names')),
+          _field('Surname', surname, const Key('new_surname')),
+          _field('ID / passport no.', idNo, const Key('new_id'), keyboard: TextInputType.text),
+          _field('Income tax no.', taxNo, const Key('new_tax_no'), keyboard: TextInputType.number),
+          if (groups.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: DropdownButtonFormField<String?>(
+                key: const Key('new_group'),
+                initialValue: groupId,
+                isExpanded: true,
+                style: const TextStyle(fontSize: 20, color: NaniniColors.ink),
+                decoration: const InputDecoration(labelText: 'Group'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('No group')),
+                  for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => groupId = v),
+              ),
+            ),
+          const Text('Paid by', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            key: const Key('new_paid_by'),
+            segments: const [
+              ButtonSegment(value: 'bank', label: Text('Bank', style: TextStyle(fontSize: 18))),
+              ButtonSegment(value: 'atm', label: Text('ATM', style: TextStyle(fontSize: 18))),
+              ButtonSegment(value: 'cash', label: Text('Cash', style: TextStyle(fontSize: 18))),
+            ],
+            emptySelectionAllowed: true,
+            selected: {?method},
+            onSelectionChanged: (v) => setState(() => method = v.firstOrNull),
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(selectedBackgroundColor: NaniniColors.rust, selectedForegroundColor: Colors.white),
+          ),
+          const SizedBox(height: 12),
+          if (method == 'bank') ...[
+            _field('Bank', bank, const Key('new_bank')),
+            _field('Account no.', account, const Key('new_account'), keyboard: TextInputType.number),
+          ],
+          if (method == 'atm') _field('Phone number *', phone, const Key('new_phone'), keyboard: TextInputType.phone),
+        ]),
+      );
+}
+
+/// REMOVE EMPLOYEE: the farm's workers; only one whose hours are all paid
+/// can be tapped, then the day they left (their last paid day at first)
+/// and REMOVE: sent as left, marked so in Employees > List at once. Pops
+/// the id of the one removed.
+class _RemoveEmployeePage extends StatelessWidget {
+  const _RemoveEmployeePage({
+    required this.farm,
+    required this.today,
+    required this.workers,
+    required this.paidUpTo,
+    required this.unpaidFrom,
+  });
+  final RefItem farm;
+  final String today;
+  final List<RefPerson> workers;
+  final String? Function(String id) paidUpTo;
+  final String? Function(String id) unpaidFrom;
+
+  Future<void> _remove(BuildContext context, RefPerson p) async {
+    final paid = paidUpTo(p.id);
+    final todayD = parseDateStr(today)!;
+    var start = paid ?? toDateStr(todayD.subtract(const Duration(days: 27)));
+    final earliest = toDateStr(todayD.subtract(const Duration(days: 60)));
+    if (start.compareTo(earliest) < 0) start = earliest;
+    final days = [if (paid != null && paid.compareTo(start) < 0) paid, ...calendarDays(start.compareTo(today) > 0 ? today : start, today)];
+    var left = paid ?? today;
+    if (!days.contains(left)) left = days.last;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('Remove ${p.name}?', style: const TextStyle(fontSize: 22)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Day they left:', style: TextStyle(fontSize: 18)),
+            DropdownButton<String>(
+              key: const Key('left_on'),
+              isExpanded: true,
+              value: left,
+              style: const TextStyle(fontSize: 18, color: NaniniColors.ink),
+              items: [for (final d in days.reversed) DropdownMenuItem(value: d, child: Text('${_dayLabel(d)}${d == paid ? ' (last paid day)' : ''}'))],
+              onChanged: (v) => setState(() => left = v!),
+            ),
+            const SizedBox(height: 10),
+            const Text('Marked as left in Employees > List at once. Their payslips and history stay.', style: TextStyle(fontSize: 16, color: NaniniColors.muted)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL', style: TextStyle(fontSize: 18))),
+            FilledButton(key: const Key('remove_confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('REMOVE', style: TextStyle(fontSize: 18))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await context.read<CaptureStore>().add(
+      CaptureModule.employee,
+      {'action': 'left', 'employee_id': p.id, 'employee_name': p.name, 'farm_id': farm.id, 'farm_name': farm.name, 'left_on': left},
+      '${p.name} has left ${farm.name} (${fmtDateDisplay(left)})',
+    );
+    if (context.mounted) Navigator.pop(context, p.id);
+  }
+
+  @override
+  Widget build(BuildContext context) => StepPage(
+        task: 'Remove employee',
+        step: 1,
+        steps: 1,
+        question: 'Who has left ${farm.name}?',
+        hint: 'Only workers with all their hours paid',
+        onBack: () => Navigator.pop(context),
+        child: workers.isEmpty
+            ? const Center(child: Text('No workers on this farm.', style: TextStyle(fontSize: 20, color: NaniniColors.muted)))
+            : ListView(children: [
+                for (final p in workers)
+                  Builder(builder: (context) {
+                    final unpaid = unpaidFrom(p.id), paid = paidUpTo(p.id);
+                    return Card(
+                      key: Key('remove_${p.id}'),
+                      color: unpaid == null ? null : NaniniColors.disabledBg,
+                      child: ListTile(
+                        enabled: unpaid == null,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        title: Text(p.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: unpaid == null ? NaniniColors.ink : NaniniColors.muted)),
+                        subtitle: Text(
+                          unpaid != null
+                              ? 'Hours from ${fmtDateDisplay(unpaid).replaceAll(RegExp(r' \d{4}$'), '')} not paid yet: pay first'
+                              : paid != null
+                                  ? 'Paid up to ${_dayLabel(paid)}'
+                                  : 'No hours to pay',
+                          style: TextStyle(fontSize: 16, color: unpaid == null ? NaniniColors.muted : NaniniColors.rustDark),
+                        ),
+                        onTap: unpaid == null ? () => runOnce('hours_calendar.remove_one', () => _remove(context, p)) : null,
+                      ),
+                    );
+                  }),
+              ]),
+      );
 }

@@ -7,7 +7,6 @@ import '../capture_store.dart';
 import '../capture_widgets.dart';
 import '../ref_data.dart';
 import 'hours_calendar_flow.dart';
-import 'timesheet_flow.dart';
 import 'work_groups_flow.dart';
 import '../../core/run_once.dart';
 
@@ -20,8 +19,8 @@ enum _S { mode, farm, group, day, amount, absent, person, check }
 /// Hours on the phone: CAPTURE HOURS for a day (a work group -- e.g. the
 /// potato packhouse or field -- or everyone at a farm without groups: all
 /// ticked, NONE to tick only some), FIX HOURS to put the right hours for a
-/// worker's day in place of what's there (0 takes them off), or ADD
-/// TIMESHEET. Rates are never typed on the phone; the hours go straight in.
+/// worker's day in place of what's there (0 takes them off), or HOURS
+/// CALENDAR. Rates are never typed on the phone; the hours go straight in.
 class HoursFlow extends StatefulWidget {
   const HoursFlow({super.key});
   @override
@@ -152,16 +151,6 @@ class _HoursFlowState extends State<HoursFlow> {
                 next();
               },
             ),
-            BigChoice(
-              emoji: '✏️',
-              label: 'FIX HOURS',
-              sub: 'The right hours for a day already captured',
-              selected: mode == _Mode.fix,
-              onTap: () {
-                setState(() => mode = _Mode.fix);
-                next();
-              },
-            ),
             const SizedBox(height: 12),
             // The farm's pay period as a calendar: type each worker's hours per day.
             BigChoice(
@@ -169,14 +158,6 @@ class _HoursFlowState extends State<HoursFlow> {
               label: 'HOURS CALENDAR',
               sub: farm == null ? null : "Type each day's hours for ${farm!.name}'s pay period",
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HoursCalendarFlow(farm: farm!))),
-            ),
-            const SizedBox(height: 12),
-            // A filled-in printed timesheet of the farm just chosen: a photo of each page.
-            BigChoice(
-              emoji: '📋',
-              label: 'ADD TIMESHEET',
-              sub: farm == null ? null : 'Photo of ${farm!.name}\'s timesheet',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TimesheetFlow(farm: farm))),
             ),
           ]),
         );

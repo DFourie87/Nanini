@@ -270,6 +270,7 @@ class RefData {
     this.payEnds = const {},
     this.farmPayEnds = const {},
     this.calendarHours = const {},
+    this.unpaidFrom = const {},
     this.members = const [],
     this.blocks = const [],
     this.agroProducts = const [],
@@ -321,6 +322,10 @@ class RefData {
   final Map<String, String> payEnds;
   final Map<String, String> farmPayEnds;
   final Map<String, double> calendarHours;
+
+  /// Each worker's first day with hours not paid yet (after their last
+  /// payslip): REMOVE EMPLOYEE only once all is paid.
+  final Map<String, String> unpaidFrom;
 
   /// Pay data for the Payslips task (only sent to phones that have it).
   final Map<String, dynamic>? payJson;
@@ -383,6 +388,10 @@ class RefData {
           if (c is Map && c['employee_id'] != null && c['date'] != null)
             '${c['employee_id']}|${'${c['date']}'.substring(0, 10)}|${c['farm_id'] ?? ''}': (c['hours'] as num?)?.toDouble() ?? 0,
       },
+      unpaidFrom: {
+        for (final c in ((j['hours_calendar'] as Map?)?['unpaid'] as List?) ?? const [])
+          if (c is Map && c['employee_id'] != null && c['from'] != null) '${c['employee_id']}': '${c['from']}'.substring(0, 10),
+      },
     );
   }
 
@@ -415,6 +424,7 @@ class RefData {
             for (final e in calendarHours.entries)
               {'employee_id': e.key.split('|')[0], 'date': e.key.split('|')[1], 'farm_id': e.key.split('|')[2], 'hours': e.value},
           ],
+          'unpaid': [for (final e in unpaidFrom.entries) {'employee_id': e.key, 'from': e.value}],
         },
       };
 }

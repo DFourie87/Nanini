@@ -367,89 +367,6 @@ void main() {
     expect((p['entries'] as List).map((e) => (e as Map)['employee_id']), containsAll(['p1', 'p2', 'p3']));
   });
 
-  testWidgets('FIX HOURS: the right hours replace what is captured that day', (tester) async {
-    final today = dayStr(DateTime.now());
-    final store = await _pump(tester, const HoursFlow(),
-        ref: _ref(clocked: {'p1|$today': 8}, clockedFarms: {'p1|$today': 'Farm Limpopodraai - Stockpoort'}));
-    await _tap(tester, 'Farm Limpopodraai - Stockpoort');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    expect(find.text('Whose hours?'), findsOneWidget);
-    await _tap(tester, 'Anna Mokoena');
-    expect(find.text('Anna Mokoena: right hours for today?'), findsOneWidget);
-    expect(find.text('Captured now: 8h00min. Type the right hours (0 = none).'), findsOneWidget);
-    await _type(tester, '6');
-    await _tap(tester, 'NEXT');
-    expect(find.text('6h00min (was 8h00min)'), findsOneWidget);
-    await _tap(tester, 'SAVE');
-    final p = store.queue.single.payload;
-    expect(p['fix'], isTrue);
-    expect((p['entries'] as List).single['hours'], 6.0);
-    expect(p['replace'], ['p1']); // her 8 h become 6 h
-  });
-
-  testWidgets('FIX HOURS: 0 takes the hours off', (tester) async {
-    final today = dayStr(DateTime.now());
-    final store = await _pump(tester, const HoursFlow(), ref: _ref(clocked: {'p1|$today': 8}));
-    await _tap(tester, 'Farm Limpopodraai - Stockpoort');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    await _tap(tester, 'Anna Mokoena');
-    await _type(tester, '0');
-    await _tap(tester, 'NEXT');
-    expect(find.text('No hours (taken off)'), findsOneWidget);
-    await _tap(tester, 'SAVE');
-    final p = store.queue.single.payload;
-    expect(p['entries'], isEmpty);
-    expect(p['replace'], ['p1']);
-  });
-
-  testWidgets('FIX HOURS: 0 needs hours there that day', (tester) async {
-    await _pump(tester, const HoursFlow());
-    await _tap(tester, 'Farm Haaskraal - Swartwater');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    await _tap(tester, 'Carl Nkosi');
-    expect(find.text('Nothing captured for that day yet'), findsOneWidget);
-    await _type(tester, '0');
-    await _tap(tester, 'NEXT');
-    expect(find.text('Nothing captured that day -- nothing to take off'), findsOneWidget);
-  });
-
-  testWidgets('FIX HOURS: captured at another farm -- the fix puts them at this farm', (tester) async {
-    final today = dayStr(DateTime.now());
-    final store = await _pump(tester, const HoursFlow(),
-        ref: _ref(clocked: {'p1|$today': 8}, clockedFarms: {'p1|$today': 'Farm Haaskraal - Swartwater'}));
-    await _tap(tester, 'Farm Limpopodraai - Stockpoort');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    await _tap(tester, 'Anna Mokoena');
-    expect(find.text('Captured now: 8h00min at Haaskraal. These go in at Farm Limpopodraai - Stockpoort instead (0 = none).'), findsOneWidget);
-    await _type(tester, '8');
-    await _tap(tester, 'NEXT');
-    await _tap(tester, 'SAVE');
-    final p = store.queue.single.payload;
-    expect(p['farm_id'], 'f1');
-    expect(p['replace'], ['p1']);
-  });
-
-  testWidgets('FIX HOURS: hours typed on this phone and not sent yet count too', (tester) async {
-    final store = await _pump(tester, const HoursFlow());
-    await store.add(CaptureModule.hours, {
-      'mode': 'individual',
-      'date': dayStr(DateTime.now()),
-      'farm_id': 'f2',
-      'entries': [
-        {'employee_id': 'p3', 'employee_name': 'Carl Nkosi', 'hours': 7},
-      ],
-    }, 'Hours');
-    await _tap(tester, 'Farm Haaskraal - Swartwater');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    await _tap(tester, 'Carl Nkosi');
-    expect(find.textContaining('Captured now: 7h00min'), findsOneWidget);
-  });
-
   testWidgets('Group hours: someone clocked at another farm is left out', (tester) async {
     final today = dayStr(DateTime.now());
     final store = await _pump(tester, const HoursFlow(),
@@ -514,22 +431,6 @@ void main() {
     expect(p.containsKey('replace'), isFalse);
   });
 
-  testWidgets('FIX HOURS: anyone, on the farm worked', (tester) async {
-    final store = await _pump(tester, const HoursFlow());
-    await _tap(tester, 'Farm Haaskraal - Swartwater');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    // Haaskraal's workers first; Limpopodraai's under FROM OTHER FARM.
-    expect(find.text('Anna Mokoena'), findsNothing);
-    await _tap(tester, 'FROM OTHER FARM');
-    await _tap(tester, 'Anna Mokoena'); // Limpopodraai worker
-    await _type(tester, '6');
-    await _tap(tester, 'NEXT');
-    await _tap(tester, 'SAVE');
-    expect(store.queue.single.payload['farm_id'], 'f2');
-    expect((store.queue.single.payload['entries'] as List).single['employee_id'], 'p1');
-  });
-
   testWidgets('Group hours: someone worked on another farm -- that farm is told to clock them', (tester) async {
     final store = await _pump(tester, const HoursFlow());
     await _tap(tester, 'Farm Limpopodraai - Stockpoort');
@@ -547,16 +448,6 @@ void main() {
     final p = store.queue.single.payload;
     expect((p['entries'] as List).map((e) => (e as Map)['employee_id']), ['p1']);
     expect((p['moved'] as List).single['farm_id'], 'f2');
-
-    // Haaskraal's clocking (same phone here) shows Ben as sent there.
-    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(key: ValueKey(2), home: HoursFlow())));
-    await tester.pumpAndSettle();
-    await _tap(tester, 'Farm Haaskraal - Swartwater');
-    await _tap(tester, 'FIX HOURS');
-    await _tap(tester, 'TODAY');
-    expect(find.text('Sent here from Farm Limpopodraai - Stockpoort -- clock here'), findsOneWidget);
-    await _tap(tester, 'Ben Sithole');
-    expect(find.text('Ben Sithole: right hours for today?'), findsOneWidget);
   });
 
   testWidgets('Group hours: everyone their own hours -- no hours at the top needed', (tester) async {
@@ -604,19 +495,19 @@ void main() {
     expect({for (final e in entries) e['employee_id']: e['hours']}, {'p1': 8.0, 'p2': 5.0});
   });
 
-  testWidgets('Hours: CAPTURE HOURS / FIX HOURS, ADD TIMESHEET at the bottom, no kg', (tester) async {
+  testWidgets('Hours: CAPTURE HOURS, HOURS CALENDAR below it, no FIX HOURS, no ADD TIMESHEET, no kg', (tester) async {
     await _pump(tester, const HoursFlow());
     await _tap(tester, 'Farm Limpopodraai - Stockpoort');
     expect(find.text('Hours:'), findsOneWidget);
     expect(find.text('CAPTURE HOURS'), findsOneWidget);
     expect(find.text('A work group (packhouse, field, ...)'), findsOneWidget);
-    expect(find.text('FIX HOURS'), findsOneWidget);
+    expect(find.text('FIX HOURS'), findsNothing);
     expect(find.text('Group'), findsNothing);
     expect(find.text('Person'), findsNothing);
-    // The chosen farm's timesheet, below the two.
-    expect(find.text('ADD TIMESHEET'), findsOneWidget);
-    expect(find.text("Photo of Farm Limpopodraai - Stockpoort's timesheet"), findsOneWidget);
-    expect(tester.getTopLeft(find.text('FIX HOURS')).dy, lessThan(tester.getTopLeft(find.text('ADD TIMESHEET')).dy));
+    // The chosen farm's calendar below the two; no timesheet photo.
+    expect(find.text('HOURS CALENDAR'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('CAPTURE HOURS')).dy, lessThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
+    expect(find.text('ADD TIMESHEET'), findsNothing);
     expect(find.text('KG PICKED'), findsNothing);
   });
 

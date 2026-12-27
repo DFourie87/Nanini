@@ -417,16 +417,18 @@ Future<void> _applyEmployee(Map<String, dynamic> p, {DateTime? capturedAt}) asyn
         bankAccountNo: str('bank_account_no'),
         phoneNumber: str('phone_number'),
       ));
-    case 'change' || 'remove':
+    case 'change' || 'remove' || 'left':
       final e = employees.where((e) => e.id == p['employee_id']).firstOrNull;
       if (e == null) throw StateError('${p['employee_name']} is no longer in the employee list.');
-      if (p['action'] == 'remove') {
+      if (p['action'] == 'remove' || p['action'] == 'left') {
         // Worker left: kept with the day they left -- never deleted, so
         // their payslips stay for the EMP201/EMP501.
         if (!e.hasLeftColumn) {
           throw StateError('Run employee_left.sql in Supabase first: someone who left is kept (with the day they left), not deleted.');
         }
-        await sb.from('employees').update({'left_on': toDateStr(capturedAt ?? DateTime.now())}).eq('id', e.id);
+        // From the hours calendar: the day chosen on the phone.
+        final leftOn = p['action'] == 'left' ? p['left_on'] as String? : null;
+        await sb.from('employees').update({'left_on': leftOn ?? toDateStr(capturedAt ?? DateTime.now())}).eq('id', e.id);
       } else {
         await repo.updateEmployee(
           e.id,

@@ -244,6 +244,8 @@ List<String> timesheetDetailLines(CaptureEntry e) {
     return [
       'Hours calendar ${c['farm_name'] ?? ''}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'} changed, $people ${people == 1 ? 'worker' : 'workers'}',
       if (days.isNotEmpty) 'Days ${days.first} to ${days.last} -- each replaces that day\'s hours at the farm',
+      for (final w in ((c['new_workers'] as List?) ?? const []).cast<Map>())
+        'New employee: ${'${w['name'] ?? ''} ${w['surname'] ?? ''}'.trim()}${w['group_name'] == null ? '' : ' (${w['group_name']})'} -- in Employees > List',
     ];
   }
   final read = TimesheetRead.fromPayload(p);

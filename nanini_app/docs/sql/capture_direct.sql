@@ -65,8 +65,8 @@ revoke all on function _tuck_sell(uuid, uuid, numeric, date, text) from public, 
 
 -- A timesheet page checked on the phone (payload 'checked': farm_id,
 -- group_id, group_name, new_workers [{key 'new:LINE', name, surname,
--- full_names, id_or_passport, payment_method, bank_name, bank_account_no,
--- phone_number}], lines [{employee_id (or a new worker's key),
+-- full_names, id_or_passport, income_tax_no, group_id, payment_method,
+-- bank_name, bank_account_no, phone_number}], lines [{employee_id (or a new worker's key),
 -- employee_name, date, hours}]).
 create or replace function _capture_apply_timesheet(p_id uuid) returns boolean
 language plpgsql security definer set search_path = public
@@ -101,7 +101,7 @@ begin
   v_threshold := coalesce(v_threshold, 9);
   v_ot := coalesce(v_ot, 1.5);
   begin
-    -- New workers written on the sheet: into the employee list first.
+    -- New workers written on the sheet (or added on the calendar): in the employee list first.
     select g.id into v_group_id from employee_groups g where g.id::text = nullif(v_c ->> 'group_id', '');
     for v_new in select * from jsonb_array_elements(coalesce(v_c -> 'new_workers', '[]'::jsonb)) loop
       v_id_no := nullif(upper(replace(coalesce(v_new ->> 'id_or_passport', ''), ' ', '')), '');
@@ -111,10 +111,11 @@ begin
       end if;
       if v_new_id is null then
         v_pay := coalesce(nullif(v_new ->> 'payment_method', ''), 'cash');
-        insert into employees (first_name, last_name, surname, full_names, id_or_passport, farm_id, current_group_id,
+        insert into employees (first_name, last_name, surname, full_names, id_or_passport, income_tax_no, farm_id, current_group_id,
                                payment_method, bank_name, bank_account_no, phone_number)
         values (btrim(v_new ->> 'name'), '', nullif(btrim(v_new ->> 'surname'), ''), nullif(btrim(v_new ->> 'full_names'), ''), v_id_no,
-                v_farm, v_group_id, v_pay,
+                nullif(replace(coalesce(v_new ->> 'income_tax_no', ''), ' ', ''), ''), v_farm,
+                coalesce((select g.id from employee_groups g where g.id::text = nullif(v_new ->> 'group_id', '')), v_group_id), v_pay,
                 case when v_pay = 'bank' then nullif(btrim(v_new ->> 'bank_name'), '') end,
                 case when v_pay = 'bank' then nullif(btrim(v_new ->> 'bank_account_no'), '') end,
                 case when v_pay = 'atm' then nullif(btrim(v_new ->> 'phone_number'), '') end)
@@ -244,6 +245,48 @@ end;
 $$;
 revoke all on function _capture_apply_work_groups(uuid) from public, anon, authenticated;
 
+-- A worker who left, from the phone's hours calendar (module 'employee',
+-- action 'left': employee_id, employee_name, farm_id, left_on). Only when
+-- all their hours are paid (none after their last payslip) and the phone
+-- has the Hours task: then marked as left on that day, as in Employees >
+-- List. Otherwise it waits in the hub's Captured list.
+create or replace function _capture_apply_employee_left(p_id uuid) returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_entry capture_entries%rowtype;
+  v_emp uuid;
+  v_left date;
+begin
+  select * into v_entry from capture_entries where id = p_id and module = 'employee' and status = 'pending' for update;
+  if not found or v_entry.payload ->> 'action' is distinct from 'left' then
+    return false;
+  end if;
+  begin
+    v_emp := (v_entry.payload ->> 'employee_id')::uuid;
+    v_left := (v_entry.payload ->> 'left_on')::date;
+    if v_left is null or not exists (select 1 from capture_devices d where d.id = v_entry.device_id and 'hours' = any (d.modules)) then
+      return false;
+    end if;
+    if not exists (select 1 from employees e where e.id = v_emp and not coalesce(e.is_member, false)) then
+      return false;
+    end if;
+    -- Hours not paid yet (after their last payslip): pay them first.
+    if exists (select 1 from hours_entries h
+                where h.employee_id = v_emp and h.hours > 0
+                  and h.entry_date > coalesce((select max(p.period_end) from payslips p where p.employee_id = v_emp), '1900-01-01'::date)) then
+      return false;
+    end if;
+    update employees set left_on = v_left where id = v_emp;
+  exception when others then
+    return false;
+  end;
+  update capture_entries set status = 'approved', reviewed_at = now(), reviewed_by = 'Automatic (left, from the phone)' where id = p_id;
+  return true;
+end;
+$$;
+revoke all on function _capture_apply_employee_left(uuid) from public, anon, authenticated;
+
 -- What the phones send: in, and straight on (as tuckshop_auto_approve.sql,
 -- plus timesheets, fridge sheets and work groups).
 create or replace function capture_submit(p_device_id uuid, p_entries jsonb)
@@ -276,6 +319,7 @@ begin
         when 'timesheet' then perform _capture_apply_timesheet(v_id);
         when 'fridge_sheet' then perform _capture_apply_fridge(v_id);
         when 'work_groups' then perform _capture_apply_work_groups(v_id);
+        when 'employee' then perform _capture_apply_employee_left(v_id);
         else null;
       end case;
     end if;
