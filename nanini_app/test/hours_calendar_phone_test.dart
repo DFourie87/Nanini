@@ -74,10 +74,18 @@ void main() {
     // This week first: Mon 7 to Wed 9 Dec; Ben's 8th is at the other farm (locked).
     expect(find.text('7 Dec to 9 Dec'), findsOneWidget);
     expect(find.byKey(const Key('cal_p2_2026-12-08')), findsNothing);
-    expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-07'))).controller!.text, '8½');
+    expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-07'))).controller!.text, '8.5');
     await tester.enterText(find.byKey(const Key('cal_p1_2026-12-07')), '7.5');
     await tester.pump();
     expect(find.text('SEND 1 CHANGE'), findsOneWidget);
+    // The keyboard up: SAME HOURS FOR ALL and ADD A WORKER don't cover the calendar.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 800);
+    await tester.pump();
+    expect(find.byKey(const Key('same_for_all')), findsNothing);
+    expect(find.byKey(const Key('add_a_worker')), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    expect(find.byKey(const Key('same_for_all')), findsOneWidget);
     // Same hours for all: 8, the whole period, Monday to Friday, empty boxes only.
     await tester.tap(find.byKey(const Key('same_for_all')));
     await tester.pumpAndSettle();

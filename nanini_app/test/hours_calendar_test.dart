@@ -76,6 +76,8 @@ void main() {
     expect(parseCalendarHours('A')!.isNaN, isTrue);
     expect(parseCalendarHours('25')!.isNaN, isTrue);
     expect([fmtCalendarHours(8), fmtCalendarHours(8.5), fmtCalendarHours(7.25), fmtCalendarHours(0), fmtCalendarHours(null)], ['8', '8½', '7.25', '', '']);
+    // The phones: decimals, never halves.
+    expect([fmtCalendarHours(8.5, decimal: true), fmtCalendarHours(10.5, decimal: true), fmtCalendarHours(8, decimal: true)], ['8.5', '10.5', '8']);
     expect(calendarDays('2026-11-29', '2026-12-02'), ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
   });
 

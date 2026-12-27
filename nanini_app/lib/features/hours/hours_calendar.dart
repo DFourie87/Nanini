@@ -67,12 +67,13 @@ double? parseCalendarHours(String text) {
   return v == null || v < 0 || v > 24 ? double.nan : v;
 }
 
-/// Hours as in a box: 8 -> "8", 8.5 -> "8½", 7.25 -> "7.25"; 0 or none -> "".
-String fmtCalendarHours(double? h) {
+/// Hours as in a box: 8 -> "8", 8.5 -> "8½" ([decimal]: "8.5"), 7.25 ->
+/// "7.25"; 0 or none -> "".
+String fmtCalendarHours(double? h, {bool decimal = false}) {
   if (h == null || h.abs() < 0.001) return '';
   final whole = h.truncate();
   if ((h - whole).abs() < 0.001) return '$whole';
-  if ((h - whole - 0.5).abs() < 0.001) return '$whole½';
+  if (!decimal && (h - whole - 0.5).abs() < 0.001) return '$whole½';
   return h.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
 }
 

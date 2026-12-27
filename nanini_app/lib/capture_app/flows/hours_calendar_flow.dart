@@ -98,6 +98,9 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   );
 }
 
+/// Hours in a phone box: decimals (8.5), never halves.
+String _fmt(double? h) => fmtCalendarHours(h, decimal: true);
+
 /// The pay period's days a week (Monday to Sunday) at a time.
 List<List<String>> calendarWeeks(List<String> days) {
   final weeks = <List<String>>[];
@@ -149,7 +152,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   }
 
   TextEditingController _box(HoursCalendar cal, String id, String day) =>
-      _boxes.putIfAbsent((id, day), () => TextEditingController(text: fmtCalendarHours(changes[(id, day)] ?? cal.hoursAt(id, day))));
+      _boxes.putIfAbsent((id, day), () => TextEditingController(text: _fmt(changes[(id, day)] ?? cal.hoursAt(id, day))));
 
   void _typed(HoursCalendar cal, String id, String day, String text) {
     final k = (id, day);
@@ -202,7 +205,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     setState(() {
       for (final k in {...changes.keys, ...next.keys}) {
         bad.remove(k);
-        _box(cal, k.$1, k.$2).text = fmtCalendarHours(next[k] ?? cal.hoursAt(k.$1, k.$2));
+        _box(cal, k.$1, k.$2).text = _fmt(next[k] ?? cal.hoursAt(k.$1, k.$2));
       }
       changes
         ..clear()
@@ -253,6 +256,8 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     final weeks = calendarWeeks(cal.days);
     final w = (week ?? weeks.length - 1).clamp(0, weeks.isEmpty ? 0 : weeks.length - 1);
     final n = changes.length;
+    // The keyboard up (typing hours): the buttons below stay away, not over the calendar.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return StepPage(
       task: _task,
       step: 1,
@@ -292,6 +297,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                   ),
                 ]),
                 Expanded(child: LayoutBuilder(builder: (context, box) => _grid7(cal, g.rows, weeks[w], box.maxWidth))),
+                if (!typing) ...[
                 const SizedBox(height: 6),
                 SizedBox(
                   height: 54,
@@ -311,6 +317,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                     label: const Text('ADD A WORKER', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                   ),
                 ),
+                ],
               ],
             ),
     );
@@ -318,7 +325,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
 
   /// One week: a name column and a box per day (7 columns).
   Widget _grid7(HoursCalendar cal, List<RefPerson> rows, List<String> days, double width) {
-    const nameW = 96.0;
+    const nameW = 88.0;
     final cellW = ((width - nameW) / 7).floorToDouble();
     // A week cut by the pay period: its days in the right weekday columns.
     final firstCol = parseDateStr(days.first)!.weekday - 1;
@@ -377,14 +384,21 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   Widget _day(HoursCalendar cal, RefPerson p, String? day, Color? weekend, Widget Function(Widget, {Color? color, Border? border, double? w}) cell) {
     if (day == null) return cell(const SizedBox.shrink(), color: NaniniColors.disabledBg);
     if (cal.paid(p.id, day)) {
-      return cell(Text('🔒${fmtCalendarHours(cal.hoursAt(p.id, day))}', style: const TextStyle(fontSize: 12, color: NaniniColors.muted)), color: NaniniColors.disabledBg);
+      // Paid: not to be changed -- the box coloured, its hours shown.
+      return cell(
+        FittedBox(fit: BoxFit.scaleDown, child: Text(_fmt(cal.hoursAt(p.id, day)), style: const TextStyle(fontSize: 15, color: NaniniColors.muted))),
+        color: NaniniColors.line,
+      );
     }
     final other = cal.otherFarm(p.id, day);
     if (other != null) {
       final short = farmShortName(other.$1);
       return cell(
-        Text('${short.substring(0, short.length < 2 ? short.length : 2)}\n${fmtCalendarHours(other.$2)}',
-            textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: NaniniColors.amber, fontWeight: FontWeight.w700, height: 1.1)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('${short.substring(0, short.length < 2 ? short.length : 2)}\n${_fmt(other.$2)}',
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: NaniniColors.amber, fontWeight: FontWeight.w700, height: 1.1)),
+        ),
         color: NaniniColors.amber.withValues(alpha: 0.1),
       );
     }
@@ -396,7 +410,8 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
         controller: _box(cal, p.id, day),
         textAlign: TextAlign.center,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        style: TextStyle(fontSize: 17, color: isBad ? NaniniColors.red : NaniniColors.ink, fontWeight: isBad || changed ? FontWeight.w800 : FontWeight.w500),
+        // Small enough for "10.5" to show whole in the narrowest box.
+        style: TextStyle(fontSize: 15, letterSpacing: -0.3, color: isBad ? NaniniColors.red : NaniniColors.ink, fontWeight: isBad || changed ? FontWeight.w800 : FontWeight.w500),
         decoration: const InputDecoration.collapsed(hintText: ''),
         onChanged: (t) => _typed(cal, p.id, day, t),
       ),
