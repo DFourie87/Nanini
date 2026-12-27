@@ -14,9 +14,10 @@ import '../ref_data.dart';
 const _task = 'Hours';
 const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-/// The phone's hours calendar of [farmId], from the day after the farm's
-/// earliest last pay among its workers (each worker's own, else the farm's
-/// last pay run) up to [today]: the hours already in at the farm -- with
+/// The phone's hours calendar of [farmId], its current pay period: from
+/// the day after the farm's last pay run -- or earlier, from a worker's
+/// first day not paid yet (a worker with nothing to pay, e.g. not worked for
+/// months, doesn't move it) -- up to [today]: the hours already in at the farm -- with
 /// this phone's hours not yet in the office's -- paid days, and days at
 /// another farm. Rows: the farm's workers, anyone else with hours here in
 /// the period, then [newWorkers] (added on this phone, not sent yet).
@@ -32,11 +33,30 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   final todayD = parseDateStr(today)!;
   // The office sends the last ten weeks of hours: not further back.
   final earliest = toDateStr(todayD.subtract(const Duration(days: 70)));
+  String dayAfter(String d) => toDateStr(parseDateStr(d)!.add(const Duration(days: 1)));
+  // Each worker's first day not paid yet: from the office, and this
+  // phone's hours at the farm not yet in the office's. A worker with
+  // nothing to pay (e.g. not worked for months) doesn't move the period.
+  final unpaid = <String, String>{...ref.unpaidFrom};
+  for (final e in pending) {
+    final c = e.payload['checked'];
+    final lines = e.module == CaptureModule.timesheet && c is Map && c['farm_id'] == farmId
+        ? [for (final l in ((c['lines'] as List?) ?? const []).cast<Map>()) (id: '${l['employee_id']}', date: '${l['date']}', h: (l['hours'] as num?)?.toDouble() ?? 0)]
+        : e.module == CaptureModule.hours && e.payload['farm_id'] == farmId
+            ? [for (final l in ((e.payload['entries'] as List?) ?? const []).cast<Map>()) (id: '${l['employee_id']}', date: '${e.payload['date']}', h: (l['hours'] as num?)?.toDouble() ?? 0)]
+            : const <({String id, String date, double h})>[];
+    for (final l in lines) {
+      final paid = ref.payEnds[l.id];
+      if (l.h <= 0.001 || (paid != null && l.date.compareTo(paid) <= 0)) continue;
+      if (unpaid[l.id] == null || l.date.compareTo(unpaid[l.id]!) < 0) unpaid[l.id] = l.date;
+    }
+  }
+  final farmPaid = ref.farmPayEnds[farmId];
   final starts = [
-    for (final p in own)
-      if ((ref.payEnds[p.id] ?? ref.farmPayEnds[farmId]) case final s?) toDateStr(parseDateStr(s)!.add(const Duration(days: 1))),
+    farmPaid != null ? dayAfter(farmPaid) : toDateStr(todayD.subtract(const Duration(days: 27))),
+    for (final p in own) ?unpaid[p.id],
   ]..sort();
-  var from = starts.isEmpty ? toDateStr(todayD.subtract(const Duration(days: 27))) : starts.first;
+  var from = starts.first;
   if (from.compareTo(earliest) < 0) from = earliest;
   if (from.compareTo(today) > 0) from = today;
   final days = calendarDays(from, today);

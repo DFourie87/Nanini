@@ -66,6 +66,25 @@ void main() {
     ]);
   });
 
+  test('Phone calendar: a worker last paid months ago with nothing owing does not move the period; old hours not paid do', () {
+    RefData ref(Map<String, String> unpaid) => RefData(
+          farms: const [farm],
+          people: const [RefPerson(id: 'a', name: 'Anna Test', farmId: 'f2'), RefPerson(id: 'z', name: 'Zed Idle', farmId: 'f2')],
+          groups: const [],
+          tanks: const [],
+          vehicles: const [],
+          activities: const [],
+          shopItems: const [],
+          payEnds: const {'a': '2026-12-23', 'z': '2026-08-14'},
+          farmPayEnds: const {'f2': '2026-12-23'},
+          unpaidFrom: unpaid,
+        );
+    // The farm paid up to 23 Dec: from 24 Dec, not 10 weeks back for Zed.
+    expect(phoneHoursCalendar(ref: ref(const {}), farmId: 'f2', today: '2026-12-27').calendar.days.first, '2026-12-24');
+    // Zed back with hours on 20 Dec not paid: from then.
+    expect(phoneHoursCalendar(ref: ref(const {'z': '2026-12-20'}), farmId: 'f2', today: '2026-12-27').calendar.days.first, '2026-12-20');
+  });
+
   testWidgets('HOURS CALENDAR: a box typed, same hours for the workers ticked, a new employee, sent as a checked page of the farm', (tester) async {
     tester.view.physicalSize = const Size(1080, 2280);
     tester.view.devicePixelRatio = 2.75;
