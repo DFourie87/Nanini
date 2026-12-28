@@ -546,9 +546,14 @@ Future<bool> uploadChemicalLabel(BuildContext context, ProductionData data, Agro
 }
 
 class ProductsPage extends StatelessWidget {
-  const ProductsPage({super.key, required this.data, required this.kind, required this.farmName});
+  const ProductsPage({super.key, required this.data, required this.kind, required this.farmName, this.group});
   final ProductionData data;
   final String kind;
+
+  /// Chemicals: the Chemical list's button tapped -- a type of
+  /// [kChemListButtons], or [notSorted]; null: the buttons.
+  final String? group;
+  static const notSorted = 'none';
 
   /// The farm the approved list is printed for.
   final String farmName;
@@ -556,10 +561,19 @@ class ProductsPage extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: data,
         builder: (context, _) {
-          final list = data.products.where((p) => p.kind == kind).toList();
+          final all = data.products.where((p) => p.kind == kind).toList();
+          final buttons = kind == 'chemical' && group == null;
+          String? typeOf(AgroProduct p) => kChemListButtons.containsKey(p.shedGroup) ? p.shedGroup : null;
+          final list = kind != 'chemical' || group == null
+              ? all
+              : [for (final p in all) if ((typeOf(p) ?? notSorted) == group) p];
           return Scaffold(
             appBar: NaniniAppBar(
-              title: kind == 'chemical' ? 'Chemicals' : 'Fertilizers',
+              title: kind != 'chemical'
+                  ? 'Fertilizers'
+                  : group == null
+                      ? 'Chemicals'
+                      : 'Chemicals: ${group == notSorted ? 'Not sorted yet' : kChemListButtons[group]!.$2}',
               actions: [
                 if (kind == 'chemical')
                   IconButton(
@@ -575,7 +589,12 @@ class ProductsPage extends StatelessWidget {
               icon: const Icon(Icons.add),
               label: Text(kind == 'chemical' ? 'Add chemical' : 'Add fertilizer'),
             ),
-            body: ListView(
+            body: buttons
+                ? _ChemicalButtons(
+                    counts: {for (final t in [...kChemListButtons.keys, notSorted]) t: all.where((p) => (typeOf(p) ?? notSorted) == t).length},
+                    onTap: (t) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: farmName, group: t))),
+                  )
+                : ListView(
               padding: const EdgeInsets.only(bottom: 90),
               children: [
                 for (final p in list)
@@ -614,6 +633,47 @@ class ProductsPage extends StatelessWidget {
           );
         },
       );
+}
+
+/// The Chemical list: a button per type (Fungicide ... Others), with how
+/// many chemicals it has, and Not sorted yet while some have no type.
+class _ChemicalButtons extends StatelessWidget {
+  const _ChemicalButtons({required this.counts, required this.onTap});
+  final Map<String, int> counts;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(String key, String emoji, String label) {
+      final n = counts[key] ?? 0;
+      return SizedBox(
+        width: 280,
+        height: 76,
+        child: OutlinedButton(
+          key: Key('chem_group_$key'),
+          style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 16)),
+          onPressed: () => onTap(key),
+          child: Row(children: [
+            Text(emoji, style: const TextStyle(fontSize: 26)),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                Text('$n ${n == 1 ? 'chemical' : 'chemicals'}', style: const TextStyle(fontSize: 13, color: NaniniColors.muted)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: [
+      Wrap(spacing: 14, runSpacing: 14, children: [
+        for (final e in kChemListButtons.entries) button(e.key, e.value.$1, e.value.$2),
+        if ((counts[ProductsPage.notSorted] ?? 0) > 0) button(ProductsPage.notSorted, '❔', 'Not sorted yet'),
+      ]),
+    ]);
+  }
 }
 
 Future<void> showProductForm(BuildContext context, ProductionData data, {required String kind, AgroProduct? existing}) =>
@@ -674,7 +734,16 @@ class _ProductFormState extends State<_ProductForm> {
                   items: [
                     const DropdownMenuItem(value: null, child: Text('Not set')),
                     for (final e in kChemTypes.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.key == 'other' ? 'Other (adjuvant, growth regulator, rat bait)' : e.value.substring(0, e.value.length - 1), overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(
+                          value: e.key,
+                          child: Text(
+                              switch (e.key) {
+                                'other' => 'Other (sucker control, growth regulator, rat bait, soil products)',
+                                'adjuvant' => 'Adjuvant (wetter, sticker, buffer)',
+                                'nematicide' => 'Nematicide (nematodes)',
+                                _ => e.value.substring(0, e.value.length - 1),
+                              },
+                              overflow: TextOverflow.ellipsis)),
                   ],
                   onChanged: (v) => setState(() {
                     chemType = v;

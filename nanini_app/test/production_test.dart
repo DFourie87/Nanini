@@ -1450,6 +1450,36 @@ void instructionTests() {
     final app = applicationFromCapture(e, blocks: _blocks, plantings: _plantings, products: _products);
     expect((app.recommendedBy, app.equipment, app.products.single.quantity), ('Test Manager', 'Jacto Condor M12 Spray - 800L', 2.5));
   });
+
+  testWidgets('Chemical list: a button per type opens only its chemicals', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = ProductionData(listen: false)
+      ..set(farms: [Farm(id: 'f1', name: 'Testfarm')], products: [
+        AgroProduct(id: 'n1', kind: 'chemical', name: 'Wormaway 10 GR', unit: 'kg', chemType: 'nematicide'),
+        AgroProduct(id: 'a1', kind: 'chemical', name: 'Wetmix', unit: 'L', chemType: 'adjuvant'),
+        AgroProduct(id: 'o1', kind: 'chemical', name: 'Ratblock', unit: 'kg', chemType: 'other'),
+        AgroProduct(id: 'u1', kind: 'chemical', name: 'Mystery 100', unit: 'L'),
+      ]);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ProductsPage(data: data, kind: 'chemical', farmName: 'Testfarm')));
+    for (final k in ['fungicide', 'insecticide', 'herbicide', 'nematicide', 'foliar', 'adjuvant', 'other', 'none']) {
+      expect(find.byKey(Key('chem_group_$k')), findsOneWidget);
+    }
+    expect(find.text('Wetmix'), findsNothing);
+    await tester.tap(find.byKey(const Key('chem_group_adjuvant')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chemicals: Adjuvants', findRichText: true), findsOneWidget);
+    expect(find.text('Wetmix'), findsOneWidget);
+    expect(find.text('Ratblock'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chem_group_nematicide')));
+    await tester.pumpAndSettle();
+    expect(find.text('Wormaway 10 GR'), findsOneWidget);
+    expect(find.text('Wetmix'), findsNothing);
+  });
+
 }
 
 /// A day in the current month (so the Spray tab, which opens on this month, shows it).

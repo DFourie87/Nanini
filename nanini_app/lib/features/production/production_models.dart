@@ -1552,8 +1552,21 @@ const kChemTypes = {
   'fungicide': 'Fungicides',
   'insecticide': 'Insecticides',
   'herbicide': 'Herbicides',
+  'nematicide': 'Nematicides',
   'foliar': 'Foliar fertilizers',
+  'adjuvant': 'Adjuvants',
   'other': 'Other',
+};
+
+/// The Chemical list's buttons, a type each (in [kChemTypes]' order).
+const kChemListButtons = {
+  'fungicide': ('🍄', 'Fungicide'),
+  'insecticide': ('🐛', 'Insecticide'),
+  'herbicide': ('🌿', 'Herbicide'),
+  'nematicide': ('🪱', 'Nematodes'),
+  'foliar': ('💧', 'Foliar fertilizer'),
+  'adjuvant': ('🧴', 'Adjuvants'),
+  'other': ('📦', 'Others'),
 };
 
 final _packSize = RegExp(r'\d+(?:[.,]\d+)?\s*(ML|LTR|LT|L|KG|G)(?![A-Za-z])', caseSensitive: false);
