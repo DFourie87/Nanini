@@ -53,16 +53,19 @@ void main() {
     );
     final g = phoneHoursCalendar(ref: _ref(), farmId: 'f2', today: '2026-12-09', pending: [pending]);
     final c = g.calendar;
-    expect(c.days, ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    // Up to the end of the month: hours can be typed ahead.
+    expect(c.days.take(5), ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    expect(c.days.last, '2026-12-31');
+    expect(phoneHoursCalendar(ref: _ref(), farmId: 'f2', today: '2027-01-20').calendar.days.last, '2027-01-31');
     expect(g.rows.map((p) => p.id), ['p1', 'p2', 'p3']);
     expect(c.hoursAt('p1', '2026-12-07'), 8.5);
     expect(c.hoursAt('p2', '2026-12-07'), 6);
     expect(c.hoursAt('p3', '2026-12-08'), 4);
     expect(c.otherFarm('p2', '2026-12-08'), ('Farm Proefplaas', 9.0));
     expect(c.paid('p1', '2026-12-04'), isTrue);
-    expect(calendarWeeks(c.days), [
+    expect(calendarWeeks(c.days).take(2), [
       ['2026-12-05', '2026-12-06'],
-      ['2026-12-07', '2026-12-08', '2026-12-09'],
+      ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'],
     ]);
   });
 
@@ -92,8 +95,9 @@ void main() {
     final store = CaptureStore.forTest(_ref());
     await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
     await tester.pumpAndSettle();
-    // This week first: Mon 7 to Wed 9 Dec; Ben's 8th is at the other farm (locked).
-    expect(find.text('7 Dec to 9 Dec'), findsOneWidget);
+    // This week first: Mon 7 to Sun 13 Dec (the days ahead too); Ben's 8th is at the other farm (locked).
+    expect(find.text('7 Dec to 13 Dec'), findsOneWidget);
+    expect(find.byKey(const Key('cal_p1_2026-12-11')), findsOneWidget);
     expect(find.byKey(const Key('cal_p2_2026-12-08')), findsNothing);
     expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-07'))).controller!.text, '8.5');
     await tester.enterText(find.byKey(const Key('cal_p1_2026-12-07')), '7.5');

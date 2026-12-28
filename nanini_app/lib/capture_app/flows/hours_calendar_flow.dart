@@ -17,7 +17,8 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 /// The phone's hours calendar of [farmId], its current pay period: from
 /// the day after the farm's last pay run -- or earlier, from a worker's
 /// first day not paid yet (a worker with nothing to pay, e.g. not worked for
-/// months, doesn't move it) -- up to [today]: the hours already in at the farm -- with
+/// months, doesn't move it) -- up to the end of [today]'s month (hours can
+/// be typed ahead, e.g. on 20 January up to 31 January): the hours already in at the farm -- with
 /// this phone's hours not yet in the office's -- paid days, and days at
 /// another farm. Rows: the farm's workers, anyone else with hours here in
 /// the period, then [newWorkers] (added on this phone, not sent yet).
@@ -59,7 +60,8 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   var from = starts.first;
   if (from.compareTo(earliest) < 0) from = earliest;
   if (from.compareTo(today) > 0) from = today;
-  final days = calendarDays(from, today);
+  // Ahead of today: up to the end of this month.
+  final days = calendarDays(from, toDateStr(DateTime(todayD.year, todayD.month + 1, 0)));
   final inPeriod = days.toSet();
   final farmNames = {for (final f in ref.farms) f.id: f.name};
   final here = <(String, String), double>{};
@@ -253,7 +255,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   }
 
   Future<void> _sameForAll(HoursCalendar cal, List<RefPerson> rows) async {
-    final r = await Navigator.of(context).push<_Fill>(MaterialPageRoute(builder: (_) => _SameHoursPage(farm: widget.farm, days: cal.days, workers: rows)));
+    final r = await Navigator.of(context).push<_Fill>(MaterialPageRoute(builder: (_) => _SameHoursPage(farm: widget.farm, days: cal.days, workers: rows, today: _today)));
     if (r == null || !mounted) return;
     final next = fillSameHours(
       calendar: cal,
@@ -340,7 +342,9 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     final g = _grid(store);
     final cal = g.calendar;
     final weeks = calendarWeeks(cal.days);
-    final w = (week ?? weeks.length - 1).clamp(0, weeks.isEmpty ? 0 : weeks.length - 1);
+    // Opened on this week (the month's later weeks ahead).
+    final thisWeek = weeks.indexWhere((x) => x.contains(_today));
+    final w = (week ?? (thisWeek >= 0 ? thisWeek : weeks.length - 1)).clamp(0, weeks.isEmpty ? 0 : weeks.length - 1);
     final n = _changeCount;
     // The keyboard up (typing hours): the buttons below stay away, not over the calendar.
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -558,8 +562,9 @@ typedef _Fill = ({double hours, String from, String to, bool weekdaysOnly, bool 
 /// whether over boxes already filled in, and the workers who get them
 /// (all ticked at first).
 class _SameHoursPage extends StatefulWidget {
-  const _SameHoursPage({required this.farm, required this.days, required this.workers});
+  const _SameHoursPage({required this.farm, required this.days, required this.workers, required this.today});
   final RefItem farm;
+  final String today;
   final List<String> days;
   final List<RefPerson> workers;
   @override
@@ -568,7 +573,8 @@ class _SameHoursPage extends StatefulWidget {
 
 class _SameHoursPageState extends State<_SameHoursPage> {
   final hours = TextEditingController();
-  late String from = widget.days.first, to = widget.days.last;
+  // Up to today at first: the days ahead only when chosen.
+  late String from = widget.days.first, to = widget.days.contains(widget.today) ? widget.today : widget.days.last;
   bool weekdaysOnly = true, overwrite = false;
   late final ticked = {for (final p in widget.workers) p.id};
 
