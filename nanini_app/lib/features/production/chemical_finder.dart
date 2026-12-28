@@ -340,43 +340,46 @@ class _ChemicalFinderPageState extends State<ChemicalFinderPage> {
                 const SizedBox(height: 16),
                 if (crop != null && pest != null && picks.isEmpty)
                   const Text('No chemical\'s label has it.', style: TextStyle(color: NaniniColors.muted)),
-                for (final x in picks) _pickCard(context, x),
+                for (final x in picks) finderPickCard(context, x, crop),
               ],
             );
           },
         ),
       );
+}
 
-  Widget _pickCard(BuildContext context, FinderPick x) {
-    final p = x.product;
-    return Card(
-      key: Key('finder_pick_${p.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Text(x.name, style: Theme.of(context).textTheme.titleMedium)),
-            Text(
-              x.inShed == null ? 'Not in the shed' : 'In the shed: ${fmtQty(x.inShed, p.unit)}',
-              key: Key('finder_stock_${p.id}'),
-              style: TextStyle(fontWeight: FontWeight.w700, color: x.inShed == null ? NaniniColors.muted : NaniniColors.green),
-            ),
-          ]),
-          if ((p.activeIngredient ?? '').trim().isNotEmpty) Text(p.activeIngredient!.trim(), style: const TextStyle(color: NaniniColors.muted)),
-          const SizedBox(height: 8),
-          for (final u in x.uses) ...[
-            Text('${u.crop} -- ${u.pest}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(u.rateText, style: const TextStyle(fontWeight: FontWeight.w700, color: NaniniColors.rustDark)),
-            if ((u.remarks ?? '').trim().isNotEmpty) Text(u.remarks!.trim(), style: const TextStyle(color: NaniniColors.muted)),
-            Text(
-              switch (p.phiFor(crop) ?? p.phiFor(u.crop)) { null => 'Withholding: not on the label', 0 => 'Withholding: none (0 days)', final d => 'Withholding: $d days' },
-              style: const TextStyle(color: NaniniColors.ink),
-            ),
-            const SizedBox(height: 8),
-          ],
+/// A chemical for the crop and pest picked: its name, what is in the shed,
+/// the active ingredient, and per label line the rate, its notes and the
+/// withholding period on [crop].
+Widget finderPickCard(BuildContext context, FinderPick x, String? crop) {
+  final p = x.product;
+  return Card(
+    key: Key('finder_pick_${p.id}'),
+    margin: const EdgeInsets.only(bottom: 10),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(x.name, style: Theme.of(context).textTheme.titleMedium)),
+          Text(
+            x.inShed == null ? 'Not in the shed' : 'In the shed: ${fmtQty(x.inShed, p.unit)}',
+            key: Key('finder_stock_${p.id}'),
+            style: TextStyle(fontWeight: FontWeight.w700, color: x.inShed == null ? NaniniColors.muted : NaniniColors.green),
+          ),
         ]),
-      ),
-    );
-  }
+        if ((p.activeIngredient ?? '').trim().isNotEmpty) Text(p.activeIngredient!.trim(), style: const TextStyle(color: NaniniColors.muted)),
+        const SizedBox(height: 8),
+        for (final u in x.uses) ...[
+          Text('${u.crop} -- ${u.pest}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(u.rateText, style: const TextStyle(fontWeight: FontWeight.w700, color: NaniniColors.rustDark)),
+          if ((u.remarks ?? '').trim().isNotEmpty) Text(u.remarks!.trim(), style: const TextStyle(color: NaniniColors.muted)),
+          Text(
+            switch (p.phiFor(crop) ?? p.phiFor(u.crop)) { null => 'Withholding: not on the label', 0 => 'Withholding: none (0 days)', final d => 'Withholding: $d days' },
+            style: const TextStyle(color: NaniniColors.ink),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ]),
+    ),
+  );
 }

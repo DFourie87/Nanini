@@ -17,6 +17,7 @@ import 'orders.dart';
 import 'production_data.dart';
 import 'production_models.dart';
 import 'production_pdf.dart';
+import 'recommendation.dart';
 
 /// A farm's chemical shed and fertilizer shed: each product's stock (what
 /// came in, less what the applications used and what was thrown away), and
@@ -77,7 +78,7 @@ class _StockTabState extends State<StockTab> {
           ),
           OutlinedButton.icon(
             key: const Key('stock_products'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: widget.farmName))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: widget.farmName, farmId: widget.farmId))),
             icon: const Icon(Icons.inventory_2_outlined),
             label: Text(kind == 'chemical' ? 'Chemical list' : 'Fertilizers'),
           ),
@@ -546,9 +547,12 @@ Future<bool> uploadChemicalLabel(BuildContext context, ProductionData data, Agro
 }
 
 class ProductsPage extends StatelessWidget {
-  const ProductsPage({super.key, required this.data, required this.kind, required this.farmName, this.group});
+  const ProductsPage({super.key, required this.data, required this.kind, required this.farmName, this.farmId = '', this.group});
   final ProductionData data;
   final String kind;
+
+  /// The farm whose shed the Recommendation shows.
+  final String farmId;
 
   /// Chemicals: the Chemical list's button tapped -- a type of
   /// [kChemListButtons], or [notSorted]; null: the buttons.
@@ -592,7 +596,8 @@ class ProductsPage extends StatelessWidget {
             body: buttons
                 ? _ChemicalButtons(
                     counts: {for (final t in [...kChemListButtons.keys, notSorted]) t: all.where((p) => (typeOf(p) ?? notSorted) == t).length},
-                    onTap: (t) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: farmName, group: t))),
+                    onRecommend: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RecommendationCropPage(data: data, farmId: farmId))),
+                    onTap: (t) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: farmName, farmId: farmId, group: t))),
                   )
                 : ListView(
               padding: const EdgeInsets.only(bottom: 90),
@@ -638,8 +643,9 @@ class ProductsPage extends StatelessWidget {
 /// The Chemical list: a button per type (Fungicide ... Others), with how
 /// many chemicals it has, and Not sorted yet while some have no type.
 class _ChemicalButtons extends StatelessWidget {
-  const _ChemicalButtons({required this.counts, required this.onTap});
+  const _ChemicalButtons({required this.counts, required this.onRecommend, required this.onTap});
   final Map<String, int> counts;
+  final VoidCallback onRecommend;
   final ValueChanged<String> onTap;
 
   @override
@@ -668,6 +674,26 @@ class _ChemicalButtons extends StatelessWidget {
     }
 
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: [
+      // Crop, then target: the chemicals for it and their label rates.
+      ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 574),
+        child: FilledButton(
+          key: const Key('chem_recommendation'),
+          style: FilledButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14)),
+          onPressed: onRecommend,
+          child: const Row(children: [
+            Icon(Icons.manage_search, size: 28),
+            SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Recommendation', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                Text('Crop, then target: the chemicals and their label rates', style: TextStyle(fontSize: 13)),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 14),
       Wrap(spacing: 14, runSpacing: 14, children: [
         for (final e in kChemListButtons.entries) button(e.key, e.value.$1, e.value.$2),
         if ((counts[ProductsPage.notSorted] ?? 0) > 0) button(ProductsPage.notSorted, '❔', 'Not sorted yet'),

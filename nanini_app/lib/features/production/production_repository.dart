@@ -31,6 +31,26 @@ class ProductionRepository {
 
   Stream<List<LabelUse>> watchLabelUses() => watchAllRows('agro_label_uses', orderBy: 'sort').map((r) => r.map(LabelUse.fromJson).toList());
 
+  /// docs/sql/production_target_photos.sql.
+  Stream<List<TargetPhoto>> watchTargetPhotos() =>
+      watchAllRows('agro_target_photos', orderBy: 'created_at').map((r) => r.map(TargetPhoto.fromJson).toList());
+
+  static const targetPhotoBucket = 'agro-target-photos';
+
+  /// Keeps [photo] (a jpg or png) as our own photo of [targetKey] on [cropKey].
+  Future<void> addTargetPhoto(String cropKey, String targetKey, Uint8List photo, String ext) async {
+    final path = '$cropKey/$targetKey/${const Uuid().v4()}.$ext';
+    await sb.storage.from(targetPhotoBucket).uploadBinary(path, photo, fileOptions: FileOptions(contentType: ext == 'png' ? 'image/png' : 'image/jpeg'));
+    try {
+      await sb.from('agro_target_photos').insert({'crop_key': cropKey, 'target_key': targetKey, 'path': path});
+    } catch (_) {
+      await sb.storage.from(targetPhotoBucket).remove([path]);
+      rethrow;
+    }
+  }
+
+  Future<Uint8List> downloadTargetPhoto(String path) => sb.storage.from(targetPhotoBucket).download(path);
+
   Stream<List<AgroOrder>> watchOrders() => watchAllRows('agro_orders', orderBy: 'made_on').map((r) => r.map(AgroOrder.fromJson).toList());
 
   /// Saves [o]: new (no id) -> its id and number.

@@ -1715,3 +1715,45 @@ String fmtHa(num? ha) => ha == null ? '' : '${ha.toStringAsFixed(ha < 10 ? 2 : 1
   }
   return (n: n, p: p, k: k);
 }
+
+/// A photo of what a pest, disease or weed does to a crop
+/// (docs/sql/production_target_photos.sql): a free one on the web ([url])
+/// or our own ([path], in the agro-target-photos bucket).
+class TargetPhoto {
+  TargetPhoto({required this.id, required this.cropKey, required this.targetKey, this.url, this.path, this.credit, this.createdAt});
+  final String id;
+
+  /// The crop and target compared as finderKey does; [cropKey] '' = any crop.
+  final String cropKey;
+  final String targetKey;
+  final String? url;
+  final String? path;
+
+  /// Who took it and its licence (free photos).
+  final String? credit;
+  final DateTime? createdAt;
+  bool get isOwn => (path ?? '').isNotEmpty;
+
+  factory TargetPhoto.fromJson(Map<String, dynamic> j) => TargetPhoto(
+        id: j['id'] as String,
+        cropKey: (j['crop_key'] as String?) ?? '',
+        targetKey: j['target_key'] as String,
+        url: j['url'] as String?,
+        path: j['path'] as String?,
+        credit: j['credit'] as String?,
+        createdAt: DateTime.tryParse((j['created_at'] as String?) ?? ''),
+      );
+}
+
+/// The photo to show for [cropKey] and [targetKey]: our own before a free
+/// one, the crop's before one for any crop, the newest first.
+TargetPhoto? targetPhotoFor(List<TargetPhoto> photos, String cropKey, String targetKey) {
+  final mine = [for (final p in photos) if (p.targetKey == targetKey && (p.cropKey == cropKey || p.cropKey.isEmpty)) p];
+  if (mine.isEmpty) return null;
+  int rank(TargetPhoto p) => (p.isOwn ? 0 : 2) + (p.cropKey == cropKey ? 0 : 1);
+  mine.sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    return r != 0 ? r : (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0));
+  });
+  return mine.first;
+}

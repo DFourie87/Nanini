@@ -1480,6 +1480,59 @@ void instructionTests() {
     expect(find.text('Wetmix'), findsNothing);
   });
 
+
+  test('targetPhotoFor: our own before a free one, the crop before any crop', () {
+    TargetPhoto ph(String id, String crop, {bool own = false, String t = 'aphid'}) =>
+        TargetPhoto(id: id, cropKey: crop, targetKey: t, url: own ? null : 'https://x/$id.jpg', path: own ? 'p/$id.jpg' : null);
+    expect(targetPhotoFor([ph('a', ''), ph('b', 'pepper')], 'pepper', 'aphid')!.id, 'b');
+    expect(targetPhotoFor([ph('b', 'pepper'), ph('c', '', own: true)], 'pepper', 'aphid')!.id, 'c');
+    expect(targetPhotoFor([ph('c', '', own: true), ph('d', 'pepper', own: true)], 'pepper', 'aphid')!.id, 'd');
+    expect(targetPhotoFor([ph('e', 'maize')], 'pepper', 'aphid'), isNull);
+    expect(targetPhotoFor([ph('f', 'pepper', t: 'whitefly')], 'pepper', 'aphid'), isNull);
+  });
+
+  testWidgets('Recommendation: crop, then target with its photo, then the chemicals and rates', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final peppers = AgroProduct(id: 'c3', kind: 'chemical', name: 'Aphidout 20L', unit: 'L', chemType: 'insecticide');
+    final data = _data(moves: [StockMove(id: 'm1', farmId: 'f1', productId: 'c1', date: '2026-12-01', kind: 'received', quantity: 10)])
+      ..set(products: [..._products, peppers], labelUses: [
+        LabelUse(id: '1', productId: 'c3', crop: 'Peppers (sweet, chilli)', pest: 'Aphids, whitefly', rate: 0.5, rateUnit: 'L/ha', remarks: 'Every 7 days'),
+        LabelUse(id: '2', productId: 'c1', crop: 'Capsicums', pest: 'Aphids', rateMin: 0.02, rate: 0.04, rateUnit: 'L/100 L'),
+        LabelUse(id: '3', productId: 'c2', crop: 'Maize', pest: 'Weeds', rate: 2, rateUnit: 'L/ha'),
+      ], targetPhotos: [
+        TargetPhoto(id: 'tp1', cropKey: '', targetKey: 'aphid', url: 'https://example.invalid/aphid.jpg', credit: 'A. Tester, CC BY 4.0'),
+      ]);
+    await tester.pumpWidget(MaterialApp(theme: NaniniTheme.light, home: ProductsPage(data: data, kind: 'chemical', farmName: 'Testfarm', farmId: 'f1')));
+    await tester.tap(find.byKey(const Key('chem_recommendation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rec_crop_maize')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('rec_crop_search')), 'pep');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rec_crop_maize')), findsNothing);
+    await tester.tap(find.byKey(const Key('rec_crop_pepper')));
+    await tester.pumpAndSettle();
+    // Aphids has a photo; whitefly none yet: Add photo. Weeds is maize only.
+    expect(find.descendant(of: find.byKey(const Key('rec_photo_aphid')), matching: find.byType(Image)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('rec_photo_whitefly')), matching: find.text('Add photo')), findsOneWidget);
+    expect(find.byKey(const Key('rec_target_weed')), findsNothing);
+    await tester.tap(find.byKey(const Key('rec_photo_aphid')));
+    await tester.pumpAndSettle();
+    expect(find.text('Aphids on Peppers'), findsOneWidget);
+    expect(find.textContaining('A. Tester, CC BY 4.0'), findsOneWidget);
+    expect(find.text('Replace with our photo'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aphids'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Peppers: Aphids', findRichText: true), findsOneWidget);
+    expect(find.byKey(const Key('finder_pick_c1')), findsOneWidget);
+    expect(find.byKey(const Key('finder_pick_c3')), findsOneWidget);
+    expect(find.text('0.02 - 0.04 L/100 L'), findsOneWidget);
+    expect(find.text('In the shed: 10 L'), findsOneWidget);
+  });
+
 }
 
 /// A day in the current month (so the Spray tab, which opens on this month, shows it).

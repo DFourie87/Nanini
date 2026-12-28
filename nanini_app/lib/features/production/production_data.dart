@@ -42,6 +42,10 @@ class ProductionData extends ChangeNotifier {
 
   /// What each label registers the chemical for (docs/sql/production_label_uses.sql).
   List<LabelUse> labelUses = [];
+
+  /// Photos of what the targets do to the crops
+  /// (docs/sql/production_target_photos.sql).
+  List<TargetPhoto> targetPhotos = [];
   Object? error;
   bool loaded = false;
 
@@ -83,6 +87,11 @@ class ProductionData extends ChangeNotifier {
       labelUses = v;
       notifyListeners();
     }, onError: (Object _) {}));
+    // No table until docs/sql/production_target_photos.sql is run: no photos.
+    _subs.add(repo.watchTargetPhotos().listen((v) {
+      targetPhotos = v;
+      notifyListeners();
+    }, onError: (Object _) {}));
     _subs.add(repo.watchOrders().listen((v) {
       orders = v;
       notifyListeners();
@@ -116,6 +125,7 @@ class ProductionData extends ChangeNotifier {
     List<SprayReportCopy>? sprayReports,
     List<AgroOrder>? orders,
     List<LabelUse>? labelUses,
+    List<TargetPhoto>? targetPhotos,
   }) {
     this.farms = farms ?? this.farms;
     this.employees = employees ?? this.employees;
@@ -129,6 +139,7 @@ class ProductionData extends ChangeNotifier {
     this.sprayReports = sprayReports ?? this.sprayReports;
     this.orders = orders ?? this.orders;
     this.labelUses = labelUses ?? this.labelUses;
+    this.targetPhotos = targetPhotos ?? this.targetPhotos;
     loaded = true;
     notifyListeners();
   }
