@@ -97,29 +97,6 @@ class HoursRepository {
     return _insert('hours_entries', rows, farmId);
   }
 
-  /// The hours calendar: [employeeId]'s hours at [farmId] on [date] become
-  /// [hours] (0: none). Hours saved without a farm count as the worker's own
-  /// farm's ([ownFarm]: [farmId] is it). [groupName]: the day was clocked
-  /// with a work group: it stays the group's.
-  Future<void> replaceFarmDay({
-    required String employeeId,
-    required String date,
-    required String farmId,
-    required bool ownFarm,
-    required double hours,
-    required double rate,
-    required HoursSettings settings,
-    String? groupName,
-  }) async {
-    await sb.from('hours_entries').delete().eq('employee_id', employeeId).eq('entry_date', date).eq('farm_id', farmId);
-    if (ownFarm) await sb.from('hours_entries').delete().eq('employee_id', employeeId).eq('entry_date', date).isFilter('farm_id', null);
-    if (hours <= 0) return;
-    if (groupName != null) {
-      return logGroup(members: [(employeeId: employeeId, hours: hours, rate: rate)], date: date, settings: settings, groupName: groupName, farmId: farmId);
-    }
-    return logIndividual(employeeId: employeeId, date: date, hours: hours, rate: rate, settings: settings, farmId: farmId);
-  }
-
   Future<void> logKg({required Map<String, double> employeeKg, required String date, required double ratePerKg, String? farmId}) {
     final rows = employeeKg.entries
         .where((e) => e.value > 0)

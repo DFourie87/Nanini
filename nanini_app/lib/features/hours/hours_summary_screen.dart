@@ -11,7 +11,6 @@ import '../../core/widgets/toast.dart';
 import '../../theme/nanini_theme.dart';
 import '../../core/widgets/confirm_dialog.dart';
 import '../employees/employees_models.dart';
-import 'hours_calendar_page.dart';
 import 'hours_data.dart';
 import 'hours_payslip_preview.dart';
 import 'pay_edit.dart';
@@ -70,7 +69,6 @@ class HoursSummaryScreen extends StatelessWidget {
                     ],
                     if (lines.isEmpty && memberInfo == null) ...[
                       const EmptyPayNote(),
-                      ..._typeHours(context),
                       ..._afterPayroll(context),
                     ] else ...[
                       // All farms: the totals per farm on top (with how the
@@ -136,7 +134,6 @@ class HoursSummaryScreen extends StatelessWidget {
                         const SizedBox.shrink()
                       else ...[
                         const SizedBox(height: 4),
-                        ..._typeHours(context),
                         // Below the lists, in this order: Calendar, Calendar by
                         // work group, Summary, Run payroll, Export CSV -- per
                         // farm (each farm is paid on its own), and the members.
@@ -218,21 +215,6 @@ class HoursSummaryScreen extends StatelessWidget {
   /// Nothing left to pay (e.g. on the day the payroll was run): the farm's
   /// last payroll -- its Calendar and Summary + payslips -- the Calendar by
   /// work group and Previous payroll stay to hand.
-  /// One farm on the tab: its hours calendar to type the hours in.
-  List<Widget> _typeHours(BuildContext context) {
-    final farm = data.farms.where((f) => f.id == farmId).firstOrNull;
-    if (farm == null || memberInfo != null) return const [];
-    return [
-      OutlinedButton.icon(
-        key: const Key('type_hours'),
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HoursCalendarPage(data: data, farm: farm, payUpTo: payUpTo))),
-        icon: const Icon(Icons.edit_calendar_outlined),
-        label: Text('Type hours -- ${farmShort(farm)}'),
-      ),
-      const SizedBox(height: 8),
-    ];
-  }
-
   List<Widget> _afterPayroll(BuildContext context) {
     final employees = data.employees ?? const <Employee>[];
     final last = farmId == null ? null : runsOf(data, farmId).firstOrNull;

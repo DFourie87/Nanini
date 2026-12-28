@@ -1,10 +1,8 @@
 import '../../core/formatters.dart';
-import '../employees/employees_models.dart';
-import 'hours_models.dart';
 
 /// The hours calendar of one farm for its pay period, to type the hours in:
-/// a row per worker, a box per day. Used by the hub (Employees > Summary >
-/// Type hours) and the phones (Hours > HOURS CALENDAR).
+/// a row per worker, a box per day. Used by the phones (Hours > HOURS
+/// CALENDAR).
 ///
 /// Each box holds the worker's hours at [farmId] that day. A box is locked
 /// when the day is already on a payslip ([paidUpTo]), or when the worker was
@@ -105,89 +103,4 @@ Map<(String, String), double> fillSameHours({
   // A "change" back to what is in already isn't one.
   out.removeWhere((k, v) => ((calendar.hoursAt(k.$1, k.$2) ?? 0) - v).abs() < 0.001);
   return out;
-}
-
-/// The surname shown on the calendar (as on the printed timesheet).
-String calendarSurname(Employee e) => ((e.surname ?? '').trim().isNotEmpty ? e.surname! : e.lastName).trim();
-
-/// The hub's calendar for [farmId]: the pay period runs from the day after
-/// the farm's last pay run -- or earlier, from a worker's first day not paid
-/// yet -- up to [payUpTo]. Rows: the farm's workers on
-/// the payroll (not members, not those who left and were paid out), anyone
-/// else with hours at the farm in the period, and [added].
-({HoursCalendar calendar, List<Employee> rows}) hubHoursCalendar({
-  required String farmId,
-  required String payUpTo,
-  required List<Employee> employees,
-  required List<HoursEntry> entries,
-  required List<Payslip> payslips,
-  required Map<String, String> farmNames,
-  Iterable<String> added = const [],
-}) {
-  String? latest(String? a, String b) => a == null || b.compareTo(a) > 0 ? b : a;
-  final members = {for (final e in employees) if (e.isMember) e.id};
-  final paid = <String, String>{};
-  final farmPaid = <String, String>{};
-  for (final p in payslips) {
-    paid[p.employeeId] = latest(paid[p.employeeId], p.periodEnd)!;
-    if (p.farmId != null && !members.contains(p.employeeId)) farmPaid[p.farmId!] = latest(farmPaid[p.farmId!], p.periodEnd)!;
-  }
-  final byId = {for (final e in employees) e.id: e};
-  bool paidOut(Employee e) => e.leftOn != null && paid[e.id] != null && paid[e.id]!.compareTo(e.leftOn!) >= 0;
-  final own = [for (final e in employees) if (e.farmId == farmId && e.onPayroll && !e.isMember && !paidOut(e)) e];
-  // From the day after the farm's last pay run -- or earlier, from a
-  // worker's first day not paid yet. A worker with nothing to pay (e.g.
-  // not worked for months) doesn't move it.
-  final ownIds = {for (final e in own) e.id};
-  final unpaid = <String, String>{};
-  for (final h in entries) {
-    if (!ownIds.contains(h.employeeId) || h.hours <= 0.001 || h.date.compareTo(payUpTo) > 0) continue;
-    final p = paid[h.employeeId];
-    if (p != null && h.date.compareTo(p) <= 0) continue;
-    if (unpaid[h.employeeId] == null || h.date.compareTo(unpaid[h.employeeId]!) < 0) unpaid[h.employeeId] = h.date;
-  }
-  final up = parseDateStr(payUpTo)!;
-  final starts = [
-    if (farmPaid[farmId] case final s?) toDateStr(parseDateStr(s)!.add(const Duration(days: 1))) else toDateStr(up.subtract(const Duration(days: 27))),
-    ...unpaid.values,
-  ]..sort();
-  var from = starts.first;
-  if (from.compareTo(payUpTo) > 0) from = payUpTo;
-  final days = calendarDays(from, payUpTo);
-  final inPeriod = days.toSet();
-  // Where the day was worked: the entry's farm, else the worker's own.
-  String? farmOf(HoursEntry h) => h.farmId ?? byId[h.employeeId]?.farmId;
-  final here = <(String, String), double>{};
-  final other = <(String, String), double>{};
-  final otherName = <(String, String), String>{};
-  for (final h in entries) {
-    if (!inPeriod.contains(h.date)) continue;
-    final k = (h.employeeId, h.date);
-    if (farmOf(h) == farmId) {
-      here[k] = (here[k] ?? 0) + h.hours;
-    } else {
-      other[k] = (other[k] ?? 0) + h.hours;
-      otherName[k] = farmNames[farmOf(h)] ?? 'another farm';
-    }
-  }
-  final rowIds = {
-    for (final e in own) e.id,
-    for (final e in here.entries) if (e.value.abs() > 0.001 && byId.containsKey(e.key.$1)) e.key.$1,
-    for (final id in added) if (byId.containsKey(id)) id,
-  };
-  final rows = [for (final id in rowIds) byId[id]!]
-    ..sort((a, b) {
-      final c = calendarSurname(a).toLowerCase().compareTo(calendarSurname(b).toLowerCase());
-      return c != 0 ? c : a.firstName.toLowerCase().compareTo(b.firstName.toLowerCase());
-    });
-  return (
-    calendar: HoursCalendar(
-      farmId: farmId,
-      days: days,
-      here: here,
-      paidUpTo: {for (final id in rowIds) if (paid[id] != null) id: paid[id]!},
-      elsewhere: {for (final e in other.entries) if (e.value > 0.001) e.key: (otherName[e.key]!, e.value)},
-    ),
-    rows: rows,
-  );
 }
