@@ -177,6 +177,34 @@ void main() {
     expect(store.clockedHours('p1', '2026-12-07'), 7.5);
   });
 
+  testWidgets('HOURS CALENDAR typing: the hint and BACK / SEND out of the way, DONE puts the number pad down', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final store = CaptureStore.forTest(_ref());
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('cal_p1_2026-12-07')), '7.5');
+    // The number pad up (about half the screen).
+    tester.view.viewInsets = const FakeViewPadding(bottom: 1100);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('calendar_done_typing')), findsOneWidget);
+    expect(find.textContaining('SEND'), findsNothing);
+    expect(find.textContaining('Pay period'), findsNothing);
+    expect(find.byKey(const Key('same_for_all')), findsNothing);
+    // The box typed in is in sight, above the pad.
+    expect(tester.getBottomLeft(find.byKey(const Key('cal_p1_2026-12-07'))).dy, lessThan((2280 - 1100) / 2.75));
+    bool focused() => tester.widget<EditableText>(find.descendant(of: find.byKey(const Key('cal_p1_2026-12-07')), matching: find.byType(EditableText))).focusNode.hasFocus;
+    expect(focused(), isTrue);
+    await tester.tap(find.byKey(const Key('calendar_done_typing')));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(focused(), isFalse);
+    expect(find.text('SEND 1 CHANGE'), findsOneWidget);
+    expect(find.byKey(const Key('same_for_all')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-07'))).controller!.text, '7.5');
+  });
+
   testWidgets('REMOVE EMPLOYEE: only someone with all hours paid, on the day chosen', (tester) async {
     tester.view.physicalSize = const Size(1080, 2280);
     tester.view.devicePixelRatio = 2.75;

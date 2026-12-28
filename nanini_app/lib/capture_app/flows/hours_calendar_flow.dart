@@ -354,6 +354,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       onNext: n == 0 ? null : () => runOnce('hours_calendar.send', () => _send(store, g.rows)),
       nextLabel: 'SEND $n ${n == 1 ? 'CHANGE' : 'CHANGES'}',
       nextIcon: Icons.send,
+      roomWhileTyping: true,
       child: weeks.isEmpty
           ? const Center(child: Text('No days to show yet.', style: TextStyle(fontSize: 20, color: NaniniColors.muted)))
           : Column(
@@ -383,6 +384,19 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                   ),
                 ]),
                 Expanded(child: LayoutBuilder(builder: (context, box) => _grid7(cal, g.rows, weeks[w], box.maxWidth))),
+                // Typing: the number pad down again (the hours stay as typed).
+                if (typing) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton.icon(
+                      key: const Key('calendar_done_typing'),
+                      onPressed: () => FocusScope.of(context).unfocus(),
+                      icon: const Icon(Icons.keyboard_hide_outlined),
+                      label: const Text('DONE', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ],
                 if (!typing) ...[
                 const SizedBox(height: 6),
                 SizedBox(
@@ -523,6 +537,10 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
         controller: _box(cal, p.id, day),
         textAlign: TextAlign.center,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        // The pad's tick: the pad down (or DONE below the calendar).
+        textInputAction: TextInputAction.done,
+        // The box typed in kept above the number pad.
+        scrollPadding: const EdgeInsets.only(bottom: 60),
         // Small enough for "10.5" to show whole in the narrowest box.
         style: TextStyle(fontSize: 15, letterSpacing: -0.3, color: isBad ? NaniniColors.red : NaniniColors.ink, fontWeight: isBad || changed ? FontWeight.w800 : FontWeight.w500),
         decoration: const InputDecoration.collapsed(hintText: ''),

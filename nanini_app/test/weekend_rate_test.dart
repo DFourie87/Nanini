@@ -33,7 +33,7 @@ void main() {
       h('anna', '2026-11-14', 6),
       h('anna', '2026-11-15', 4),
       h('ben', '2026-11-14', 6, farm: 'fl'),
-      h('cas', '2026-11-21', 2, farm: 'fh', special: 28, group: 'Potatoes'), // a group's own tariff: as it is
+      h('cas', '2026-11-21', 2, farm: 'fh', special: 28, group: 'Potatoes'), // a group's own tariff
       h('cas', '2026-11-22', 3, farm: 'fh'),
     ];
     final lines = buildPayRun(
@@ -64,10 +64,16 @@ void main() {
     expect((a3.tariffHours, a3.hoursPay), (14.0, 14 * 20 + 4 * 30));
     final ben = lines.firstWhere((l) => l.employee.id == 'ben').withWeekend(2.0, 2.0);
     expect(ben.hoursPay, 6 * 40);
-    // A work group's own tariff on a Saturday is not a weekend hour.
+    // A work group's own tariff on a Saturday: times the group's tariff.
     final cas = lines.firstWhere((l) => l.employee.id == 'cas');
-    expect(cas.weekendDayHours(DateTime.saturday), 0.0);
-    expect(cas.withWeekend(2.0, 2.0).hoursPay, 2 * 28 + 3 * 40);
+    expect(cas.weekendDayHours(DateTime.saturday), 2.0);
+    expect(cas.hoursPay, 2 * 28 + 3 * 20);
+    final c2 = cas.withWeekend(1.5, 2.0);
+    expect(c2.hoursPay, 2 * 42 + 3 * 40);
+    expect([for (final x in c2.specialHours) (x.description, x.hours, x.rate)], [
+      ('Hours: Saturday, Potatoes (1.5 x tariff)', 2.0, 42.0),
+      ('Hours: Sunday (2 x tariff)', 3.0, 40.0),
+    ]);
   });
 
   test('Group hours captured person by person (no group name) on the one line with the group\'s', () {

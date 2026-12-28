@@ -442,7 +442,7 @@ class HoursSummaryScreen extends StatelessWidget {
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(Icons.warning_amber, color: NaniniColors.amber),
                                 title: Text('Hours on a weekend were clocked', style: TextStyle(fontWeight: FontWeight.w600)),
-                                subtitle: Text('What should the tariff be? (Hours at a work group\'s own tariff stay as they are.)'),
+                                subtitle: Text('What should the tariff be? (Times each hour\'s tariff: the worker\'s, or the work group\'s.)'),
                               ),
                               if (sat.$2 > 0) dayTariff('Saturday', sat, saturday, (v) => saturday = v),
                               if (sun.$2 > 0) dayTariff('Sunday', sun, sunday, (v) => sunday = v),

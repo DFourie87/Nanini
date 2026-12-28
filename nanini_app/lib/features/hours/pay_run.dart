@@ -10,9 +10,9 @@ const kBankFee = 110.0;
 /// The farms whose workers pay the bank fee: Haaskraal.
 Set<String> bankFeeFarmIds(Iterable<Farm> farms) => {for (final f in farms) if (f.name.toLowerCase().contains('haaskraal')) f.id};
 
-/// What hours on a Saturday or a Sunday can be paid at, times the worker's
-/// tariff: chosen per day in Run payroll when weekend hours were clocked
-/// (not for hours at a work group's own tariff). Normal tariff by default.
+/// What hours on a Saturday or a Sunday can be paid at, times the hour's
+/// tariff (the worker's, or a work group's own): chosen per day in Run
+/// payroll when weekend hours were clocked. Normal tariff by default.
 const kWeekendFactors = [1.0, 1.5, 2.0];
 
 String weekendFactorLabel(double f) => f == 1.0 ? 'Normal tariff' : '${f == 1.5 ? '1.5' : f.toStringAsFixed(0)} x tariff';
@@ -57,9 +57,9 @@ class PayLine {
         sundayFactor: sunday,
       );
 
-  /// [e] was clocked on a Saturday ([DateTime.saturday]) or a Sunday at the
-  /// worker's tariff (not a work group's): what the weekend choice is for.
-  bool onWeekend(HoursEntry e, int day) => e.specialRate == null && _weekendDay(e.date) == day;
+  /// [e] was clocked on a Saturday ([DateTime.saturday]) or a Sunday: what
+  /// the weekend choice is for (at the worker's or a work group's tariff).
+  bool onWeekend(HoursEntry e, int day) => _weekendDay(e.date) == day;
 
   double weekendDayHours(int day) => entries.where((e) => onWeekend(e, day)).fold<double>(0, (s, e) => s + e.hours);
 
@@ -113,7 +113,7 @@ class PayLine {
   List<SpecialHours> get specialHours {
     final byRate = <double, SpecialHours>{};
     final names = <double, Set<String>>{};
-    for (final e in entries.where((e) => e.specialRate != null)) {
+    for (final e in entries.where((e) => e.specialRate != null && !atWeekendRate(e))) {
       final rate = groupRate(e);
       final s = byRate[rate];
       byRate[rate] = SpecialHours(rate: rate, hours: (s?.hours ?? 0) + e.hours);
@@ -124,11 +124,28 @@ class PayLine {
       final n = names[r];
       if (n != null && n.length == 1) byRate[r] = SpecialHours(rate: r, hours: byRate[r]!.hours, group: n.single);
     }
+    // Weekend hours at a chosen factor: per day, at the worker's tariff and
+    // per work group tariff.
+    final weekend = <SpecialHours>[];
+    for (final (day, name) in [(DateTime.saturday, 'Saturday'), (DateTime.sunday, 'Sunday')]) {
+      final f = _factor(day);
+      if (f == 1.0) continue;
+      final own = entries.where((e) => onWeekend(e, day) && e.specialRate == null).fold<double>(0, (s, e) => s + e.hours);
+      if (own > 0) weekend.add(SpecialHours(rate: tariff * f, hours: own, label: 'Hours: $name (${weekendFactorLabel(f)})'));
+      final group = <double, (double, Set<String>)>{};
+      for (final e in entries.where((e) => onWeekend(e, day) && e.specialRate != null)) {
+        final g = group[groupRate(e)];
+        group[groupRate(e)] = ((g?.$1 ?? 0) + e.hours, {...?g?.$2, if ((e.groupName ?? '').trim().isNotEmpty) e.groupName!.trim()});
+      }
+      for (final r in group.keys.toList()..sort()) {
+        final (h, names) = group[r]!;
+        final what = names.length == 1 ? names.single : 'group tariff';
+        weekend.add(SpecialHours(rate: r * f, hours: h, label: 'Hours: $name, $what (${weekendFactorLabel(f)})'));
+      }
+    }
     return [
       ...byRate.values.toList()..sort((a, b) => a.rate.compareTo(b.rate)),
-      for (final (day, name) in [(DateTime.saturday, 'Saturday'), (DateTime.sunday, 'Sunday')])
-        if (_factor(day) != 1.0 && weekendDayHours(day) > 0)
-          SpecialHours(rate: tariff * _factor(day), hours: weekendDayHours(day), label: 'Hours: $name (${weekendFactorLabel(_factor(day))})'),
+      ...weekend,
     ];
   }
 

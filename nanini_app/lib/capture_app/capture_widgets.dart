@@ -20,7 +20,12 @@ class StepPage extends StatelessWidget {
     this.nextLabel = 'NEXT',
     this.nextIcon = Icons.arrow_forward,
     this.hint,
+    this.roomWhileTyping = false,
   });
+
+  /// While the keyboard is up: the hint and the BACK / NEXT buttons out of
+  /// the way, so what is typed stays in sight (the hours calendar).
+  final bool roomWhileTyping;
 
   final String task;
   final int step;
@@ -48,6 +53,7 @@ class StepPage extends StatelessWidget {
   }
 
   Widget _page(BuildContext context) {
+    final compact = roomWhileTyping && MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       backgroundColor: NaniniColors.paper,
       appBar: AppBar(
@@ -80,14 +86,19 @@ class StepPage extends StatelessWidget {
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: NaniniColors.ink),
               ),
             ),
+            // Hidden in its own place: what follows keeps its state (the box typed in its focus).
             if (hint != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text(hint!, style: const TextStyle(fontSize: 17, color: NaniniColors.muted)),
+              Visibility(
+                visible: !compact,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Text(hint!, style: const TextStyle(fontSize: 17, color: NaniniColors.muted)),
+                ),
               ),
             Expanded(
               child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: child),
             ),
+            if (!compact)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Row(
