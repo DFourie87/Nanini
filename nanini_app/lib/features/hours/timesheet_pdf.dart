@@ -140,8 +140,8 @@ const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
 /// The month's blank timesheets for a farm, to print and fill in by hand on
 /// the farm each day: per sheet ([timesheetsFor]) a row per worker (with
 /// room for new ones), a box per day of the month (Sundays shaded) and a
-/// total; a QR code on every page
-/// so a photo or scan of it can be read back.
+/// total. No QR code: the hours are typed in on the phones (Hours > HOURS
+/// CALENDAR), not read from a photo of the sheet.
 Future<pw.Document> buildTimesheetsPdf(
     {required String farmName,
     required String farmId,
@@ -175,15 +175,6 @@ Future<pw.Document> buildTimesheetsPdf(
     final rows = <Employee?>[...sheet.workers, for (var i = sheet.workers.length; i < filled; i++) null];
     final pages = [for (var i = 0; i < rows.length; i += kTimesheetRows) rows.sublist(i, i + kTimesheetRows > rows.length ? rows.length : i + kTimesheetRows)];
     for (final (p, pageRows) in pages.indexed) {
-      final code = timesheetCode(
-          month: month,
-          days: sheetDays,
-          farmId: farmId,
-          groupId: sheet.groupId,
-          page: p + 1,
-          pages: pages.length,
-          rows: [for (final e in pageRows) ?e],
-          allIds: allEmployeeIds);
       final first = p * kTimesheetRows;
       doc.addPage(pw.Page(
         pageFormat: PdfPageFormat.a4.landscape,
@@ -213,9 +204,6 @@ Future<pw.Document> buildTimesheetsPdf(
                         style: pw.TextStyle(fontSize: 7, color: muted)),
                   ]),
                 ),
-                pw.SizedBox(width: 8),
-                // Big: read in a photo of the whole page.
-                pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: code, width: 100, height: 100, color: ink),
               ]),
               pw.SizedBox(height: 6),
               pw.Expanded(

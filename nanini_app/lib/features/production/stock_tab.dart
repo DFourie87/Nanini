@@ -79,7 +79,7 @@ class _StockTabState extends State<StockTab> {
             key: const Key('stock_products'),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductsPage(data: data, kind: kind, farmName: widget.farmName))),
             icon: const Icon(Icons.inventory_2_outlined),
-            label: Text(kind == 'chemical' ? 'Chemicals' : 'Fertilizers'),
+            label: Text(kind == 'chemical' ? 'Chemical list' : 'Fertilizers'),
           ),
           OutlinedButton.icon(
             key: const Key('stock_orders'),
@@ -118,7 +118,7 @@ class _StockTabState extends State<StockTab> {
         if (rows.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('No ${kind == 'chemical' ? 'chemicals' : 'fertilizers'} yet: add them under ${kind == 'chemical' ? 'Chemicals' : 'Fertilizers'}, then capture what was received.',
+            child: Text('No ${kind == 'chemical' ? 'chemicals' : 'fertilizers'} yet: add them under ${kind == 'chemical' ? 'Chemical list' : 'Fertilizers'}, then capture what was received.',
                 style: const TextStyle(color: NaniniColors.muted)),
           ),
         // The chemical shed by type: fungicides, insecticides, herbicides,
