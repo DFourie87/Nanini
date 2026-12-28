@@ -341,6 +341,40 @@ void main() {
     expect(find.textContaining("tick \"I've checked these\""), findsOneWidget);
   });
 
+  testWidgets('Run payroll at Haaskraal: Saturday and Sunday start on 1.5 x tariff, still changeable', (tester) async {
+    tester.view.physicalSize = const Size(1080, 3000);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final staff = [emp('anna', 'Anna', 'fb', rate: 20), emp('ben', 'Ben', 'fb', rate: 20)];
+    // Fri 18, Sat 19, Sun 20 Sep 2026.
+    final work = [hrs('anna', '2026-09-18', 8, rate: 20), hrs('anna', '2026-09-19', 5, rate: 20), hrs('ben', '2026-09-20', 4, rate: 20)];
+    final data = HoursData.forTest(HoursRepository(), employees: staff, entries: work, farms: [farmB]);
+    final lines = buildPayRun(payUpTo: '2026-09-27', employees: staff, entries: work, kgEntries: const [], purchases: const [], payslips: const []);
+    final session = Session()..currentUser = AppUser(id: 'u', username: 'admin', displayName: 'Admin', role: 'admin');
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: session,
+      child: MaterialApp(
+        home: Scaffold(
+          body: HoursSummaryScreen(data: data, lines: lines, scopeBar: const SizedBox(), payUpTo: DateTime(2026, 9, 27), farmName: 'Haaskraal'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Run payroll -- Haaskraal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hours on a weekend were clocked'), findsOneWidget);
+    // 1.5 x by default, on both days.
+    expect(find.descendant(of: find.byKey(const Key('weekend_Saturday')), matching: find.text('1.5 x tariff')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('weekend_Sunday')), matching: find.text('1.5 x tariff')), findsOneWidget);
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(310))), findsOneWidget); // Anna: 8 x 20 + 5 x 30
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(120))), findsOneWidget); // Ben: 4 x 30
+    // The selector still changes it.
+    await tester.tap(find.byKey(const Key('weekend_Sunday')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Normal tariff').last);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(80))), findsOneWidget); // Ben: 4 x 20
+  });
+
   testWidgets('Members tab: each member\'s salary info', (tester) async {
     tester.view.physicalSize = const Size(1080, 3000);
     tester.view.devicePixelRatio = 2.75;

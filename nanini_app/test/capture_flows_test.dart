@@ -509,10 +509,16 @@ void main() {
     expect(tester.getTopLeft(find.text('CAPTURE HOURS')).dy, lessThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
     expect(find.text('ADD TIMESHEET'), findsNothing);
     expect(find.text('KG PICKED'), findsNothing);
-    // ADD EMPLOYEE and REMOVE EMPLOYEE below the calendar.
-    expect(find.byKey(const Key('hours_add_employee')), findsOneWidget);
-    expect(find.byKey(const Key('hours_remove_employee')), findsOneWidget);
-    expect(tester.getTopLeft(find.byKey(const Key('hours_add_employee'))).dy, greaterThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
+    // ADD EMPLOYEE and REMOVE EMPLOYEE at the bottom, one under the other,
+    // as wide as the other buttons (not two in one line).
+    final add = find.byKey(const Key('hours_add_employee')), remove = find.byKey(const Key('hours_remove_employee'));
+    expect(add, findsOneWidget);
+    expect(remove, findsOneWidget);
+    expect(tester.getTopLeft(add).dy, greaterThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
+    expect(tester.getTopLeft(remove).dy, greaterThan(tester.getBottomLeft(add).dy - 1));
+    final cal = find.ancestor(of: find.text('HOURS CALENDAR'), matching: find.byType(BigChoice));
+    expect(tester.getSize(add).width, tester.getSize(cal).width);
+    expect(tester.getSize(remove).width, tester.getSize(cal).width);
   });
 
   testWidgets('Diesel: the tank farm people first, others under FROM OTHER FARM', (tester) async {

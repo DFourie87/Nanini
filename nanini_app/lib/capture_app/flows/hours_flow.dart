@@ -160,37 +160,6 @@ class _HoursFlowState extends State<HoursFlow> {
               sub: farm == null ? null : "Type each day's hours for ${farm!.name}'s pay period",
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HoursCalendarFlow(farm: farm!))),
             ),
-            // A new employee, or one who left: sent to the office at once.
-            if (farm != null) ...[
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 58,
-                    child: OutlinedButton.icon(
-                      key: const Key('hours_add_employee'),
-                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                      onPressed: () => runOnce('hours.add_employee', () => addEmployeeFromHours(context, farm!)),
-                      icon: const Icon(Icons.person_add_alt, size: 22),
-                      label: const FittedBox(child: Text('ADD EMPLOYEE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: 58,
-                    child: OutlinedButton.icon(
-                      key: const Key('hours_remove_employee'),
-                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                      onPressed: () => runOnce('hours.remove_employee', () => removeEmployeeFromHours(context, farm!)),
-                      icon: const Icon(Icons.person_remove_alt_1_outlined, size: 22),
-                      label: const FittedBox(child: Text('REMOVE EMPLOYEE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-                    ),
-                  ),
-                ),
-              ]),
-            ],
             // Picking paid per kg: who has which tag (the scale weighs the tag's chip).
             if (farm != null && farmPicks(farm!.name)) ...[
               const SizedBox(height: 12),
@@ -200,6 +169,25 @@ class _HoursFlowState extends State<HoursFlow> {
                 label: 'PICKERS',
                 sub: 'Tags for picking per kg',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PickersFlow(farm: farm!))),
+              ),
+            ],
+            // A new employee, or one who left: sent to the office at once.
+            if (farm != null) ...[
+              const SizedBox(height: 12),
+              BigChoice(
+                key: const Key('hours_add_employee'),
+                icon: Icons.person_add_alt,
+                label: 'ADD EMPLOYEE',
+                sub: 'A new worker: sent to the office at once',
+                onTap: () => runOnce('hours.add_employee', () => addEmployeeFromHours(context, farm!)),
+              ),
+              const SizedBox(height: 12),
+              BigChoice(
+                key: const Key('hours_remove_employee'),
+                icon: Icons.person_remove_alt_1_outlined,
+                label: 'REMOVE EMPLOYEE',
+                sub: 'Someone who left: sent to the office at once',
+                onTap: () => runOnce('hours.remove_employee', () => removeEmployeeFromHours(context, farm!)),
               ),
             ],
           ]),

@@ -386,8 +386,8 @@ class HoursSummaryScreen extends StatelessWidget {
     // The warnings looked at ("I've checked these").
     var checked = false;
     // Hours clocked on a Saturday or a Sunday: paid at the normal tariff
-    // unless chosen otherwise here.
-    var saturday = 1.0, sunday = 1.0;
+    // (Haaskraal: 1.5 x) unless chosen otherwise here.
+    var saturday = defaultWeekendFactor(farm), sunday = defaultWeekendFactor(farm);
     final farmNames = {for (final f in data.farms) f.id: farmShort(f)};
     await showDialog<void>(
       context: context,
