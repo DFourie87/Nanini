@@ -9,13 +9,14 @@ import 'package:provider/provider.dart';
 
 const farm = RefItem('f2', 'Farm Testvlei');
 
-RefData _ref({bool withDan = false}) => RefData(
+RefData _ref({bool withDan = false, bool withGrace = false}) => RefData(
       farms: const [RefItem('f1', 'Farm Proefplaas'), farm],
       people: [
         const RefPerson(id: 'p1', name: 'Anna Test', farmId: 'f2'),
         const RefPerson(id: 'p2', name: 'Ben Test', farmId: 'f2'),
         const RefPerson(id: 'p3', name: 'Carl Visitor', farmId: 'f1', idOrPassport: '8001015000000'),
         if (withDan) const RefPerson(id: 'p4', name: 'Dan Test', farmId: 'f2'),
+        if (withGrace) const RefPerson(id: 'p5', name: 'Grace Test', farmId: 'f2', idOrPassport: 'XY123456'),
       ],
       groups: const [RefItem('g1', 'Pack', farmId: 'f2'), RefItem('g9', 'Elsewhere', farmId: 'f1')],
       tanks: const [],
@@ -103,10 +104,11 @@ void main() {
     await tester.enterText(find.byKey(const Key('cal_p1_2026-12-07')), '7.5');
     await tester.pump();
     expect(find.text('SEND 1 CHANGE'), findsOneWidget);
-    // The keyboard up: SAME HOURS, ADD A WORKER and REMOVE EMPLOYEE don't cover the calendar.
+    // The keyboard up: SAME HOURS doesn't cover the calendar.
     tester.view.viewInsets = const FakeViewPadding(bottom: 800);
     await tester.pump();
     expect(find.byKey(const Key('same_for_all')), findsNothing);
+    // ADD / REMOVE EMPLOYEE are on the Hours page now, not here.
     expect(find.byKey(const Key('add_a_worker')), findsNothing);
     expect(find.byKey(const Key('remove_employee')), findsNothing);
     tester.view.resetViewInsets();
@@ -127,56 +129,22 @@ void main() {
     // Anna 8 + 9, Ben 7 + 9; Carl untouched.
     expect(find.text('SEND 5 CHANGES'), findsOneWidget);
     expect(tester.widget<TextField>(find.byKey(const Key('cal_p3_2026-12-09'))).controller!.text, '');
-    // ADD A WORKER: a new employee -- an ID already someone's is refused.
-    await tester.tap(find.byKey(const Key('add_a_worker')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('new_name')), 'Grace');
-    await tester.enterText(find.byKey(const Key('new_surname')), 'Test');
-    await tester.enterText(find.byKey(const Key('new_full_names')), 'Grace Thandi');
-    await tester.enterText(find.byKey(const Key('new_id')), '8001015000000');
-    await tester.enterText(find.byKey(const Key('new_tax_no')), '0123456789');
-    await tester.tap(find.byKey(const Key('new_group')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pack').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Elsewhere'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Cash'), 100, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cash'));
-    await tester.pump();
-    await tester.tap(find.text('CONFIRM'));
-    await tester.pump();
-    expect(find.text("That ID / passport number is already Carl Visitor's."), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byKey(const Key('new_id')), -100, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('new_id')), '');
-    await tester.tap(find.text('CONFIRM'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('NEW', findRichText: true), findsWidgets);
-    expect(find.text('SEND 6 CHANGES'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('cal_new:1_2026-12-08')), '8');
-    await tester.pump();
     // Last week: Sat and Sun, not filled.
     await tester.tap(find.byKey(const Key('week_back')));
     await tester.pumpAndSettle();
     expect(find.text('5 Dec to 6 Dec'), findsOneWidget);
     expect(tester.widget<TextField>(find.byKey(const Key('cal_p1_2026-12-05'))).controller!.text, '');
-    await tester.tap(find.text('SEND 7 CHANGES'));
+    await tester.tap(find.text('SEND 5 CHANGES'));
     await tester.pumpAndSettle();
     final e = store.queue.single;
     expect(e.module, CaptureModule.timesheet);
     final c = (e.payload['checked'] as Map).cast<String, dynamic>();
     expect(c['farm_id'], 'f2');
     final lines = [for (final l in (c['lines'] as List).cast<Map>()) '${l['employee_id']} ${l['date']} ${l['hours']}'];
-    expect(lines, unorderedEquals(['p1 2026-12-07 7.5', 'p1 2026-12-08 8.0', 'p1 2026-12-09 8.0', 'p2 2026-12-07 8.0', 'p2 2026-12-09 8.0', 'new:1 2026-12-08 8.0']));
-    final w = (c['new_workers'] as List).single as Map;
-    expect([w['key'], w['name'], w['surname'], w['id_or_passport'], w['income_tax_no'], w['group_id'], w['payment_method']],
-        ['new:1', 'Grace', 'Test', null, '0123456789', 'g1', 'cash']);
+    expect(lines, unorderedEquals(['p1 2026-12-07 7.5', 'p1 2026-12-08 8.0', 'p1 2026-12-09 8.0', 'p2 2026-12-07 8.0', 'p2 2026-12-09 8.0']));
+    expect(c['new_workers'], isEmpty);
     // The hub's Captured list says what it was.
-    expect(timesheetDetailLines(e).first, 'Hours calendar Farm Testvlei: 6 days changed, 3 workers');
-    expect(timesheetDetailLines(e).last, 'New employee: Grace Test (Pack) -- in Employees > List');
+    expect(timesheetDetailLines(e).first, 'Hours calendar Farm Testvlei: 5 days changed, 2 workers');
     // The phone counts these hours as in for that day.
     expect(store.clockedHours('p1', '2026-12-07'), 7.5);
   });
@@ -214,10 +182,8 @@ void main() {
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     final store = CaptureStore.forTest(_ref(withDan: true));
-    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('cal_p4_2026-12-07')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('remove_employee')));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: MaterialApp(home: _hoursPage((c) => removeEmployeeFromHours(c, farm, today: '2026-12-09')))));
+    await tester.tap(find.text('GO'));
     await tester.pumpAndSettle();
     // The farm's own workers only; Anna and Ben have hours not paid.
     expect(find.text('Carl Visitor'), findsNothing);
@@ -235,8 +201,70 @@ void main() {
     final e = store.queue.single;
     expect(e.module, CaptureModule.employee);
     expect(e.payload, {'action': 'left', 'employee_id': 'p4', 'employee_name': 'Dan Test', 'farm_id': 'f2', 'farm_name': 'Farm Testvlei', 'left_on': '2026-12-04'});
-    // Back on the calendar, without Dan.
-    expect(find.text("Type each day's hours:"), findsOneWidget);
+    // Back on the Hours page; the calendar is without Dan.
+    expect(find.text('GO'), findsOneWidget);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cal_p1_2026-12-07')), findsOneWidget);
     expect(find.byKey(const Key('cal_p4_2026-12-07')), findsNothing);
   });
+
+  testWidgets('ADD EMPLOYEE (Hours page): sent at once; in the calendar locked until the office has them', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    final store = CaptureStore.forTest(_ref());
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: MaterialApp(home: _hoursPage((c) => addEmployeeFromHours(c, farm)))));
+    await tester.tap(find.text('GO'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new_name')), 'Grace');
+    await tester.enterText(find.byKey(const Key('new_surname')), 'Test');
+    await tester.enterText(find.byKey(const Key('new_full_names')), 'Grace Thandi');
+    await tester.enterText(find.byKey(const Key('new_id')), '8001015000000');
+    await tester.enterText(find.byKey(const Key('new_tax_no')), '0123456789');
+    await tester.tap(find.byKey(const Key('new_group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pack').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Cash'), 100, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cash'));
+    await tester.pump();
+    // An ID already someone's is refused.
+    await tester.tap(find.text('CONFIRM'));
+    await tester.pump();
+    expect(find.text("That ID / passport number is already Carl Visitor's."), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('new_id')), -100, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new_id')), 'XY123456');
+    await tester.tap(find.text('CONFIRM'));
+    await tester.pumpAndSettle();
+    expect(find.text('GO'), findsOneWidget);
+    final e = store.queue.single;
+    expect(e.module, CaptureModule.timesheet);
+    expect(e.summary, 'New employee at Farm Testvlei: Grace Test');
+    final c = (e.payload['checked'] as Map).cast<String, dynamic>();
+    expect(c['lines'], isEmpty);
+    final w = (c['new_workers'] as List).single as Map;
+    expect([w['key'], w['name'], w['surname'], w['id_or_passport'], w['income_tax_no'], w['group_id'], w['payment_method']],
+        ['new:1', 'Grace', 'Test', 'XY123456', '0123456789', 'g1', 'cash']);
+    expect(timesheetDetailLines(e).last, 'New employee: Grace Test (Pack) -- in Employees > List');
+    // The calendar: Grace locked, waiting for the office.
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-09'))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sent, waiting for the office', findRichText: true), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('cal_wait:')), findsNothing);
+    // Once the office's list has her: not waiting any more.
+    store.ref = _ref(withGrace: true);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: store, child: const MaterialApp(home: HoursCalendarFlow(farm: farm, today: '2026-12-10'))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sent, waiting for the office', findRichText: true), findsNothing);
+    expect(waitingNewEmployees(store, 'f2'), isEmpty);
+  });
 }
+
+/// The Hours page stood in by a GO button running [go].
+Widget _hoursPage(Future<void> Function(BuildContext) go) =>
+    Builder(builder: (c) => Scaffold(body: Center(child: FilledButton(onPressed: () => go(c), child: const Text('GO')))));

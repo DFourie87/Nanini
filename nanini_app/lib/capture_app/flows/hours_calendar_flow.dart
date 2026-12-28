@@ -21,7 +21,7 @@ const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 /// be typed ahead, e.g. on 20 January up to 31 January): the hours already in at the farm -- with
 /// this phone's hours not yet in the office's -- paid days, and days at
 /// another farm. Rows: the farm's workers, anyone else with hours here in
-/// the period, then [newWorkers] (added on this phone, not sent yet).
+/// the period, then [newWorkers] (added on this phone, not in the office's list yet).
 /// Workers this phone sent as left are not shown.
 ({HoursCalendar calendar, List<RefPerson> rows}) phoneHoursCalendar({
   required RefData ref,
@@ -184,8 +184,6 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   final changes = <(String, String), double>{};
   final bad = <(String, String)>{};
   /// New employees added here (ADD A WORKER): their details, with a key
-  /// ("new:1") their hours are sent under.
-  final newWorkers = <Map<String, dynamic>>[];
   final _boxes = <(String, String), TextEditingController>{};
   int? week;
 
@@ -195,9 +193,8 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
         ref: store.ref,
         farmId: widget.farm.id,
         today: _today,
-        newWorkers: [
-          for (final w in newWorkers) RefPerson(id: w['key'] as String, name: '${w['name']} ${w['surname'] ?? ''}'.trim(), farmId: widget.farm.id),
-        ],
+        // Added on the Hours page (ADD EMPLOYEE): locked until the office has them.
+        newWorkers: waitingNewEmployees(store, widget.farm.id),
         pending: [...store.queue, ...store.sent.where((e) => e.status == 'pending' || e.status == 'approving')],
       );
 
@@ -231,7 +228,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
     });
   }
 
-  int get _changeCount => changes.length + newWorkers.length;
+  int get _changeCount => changes.length;
 
   Future<void> _back() async {
     if (_changeCount == 0) return Navigator.of(context).pop();
@@ -240,10 +237,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       builder: (ctx) => AlertDialog(
         title: const Text('Leave without sending?', style: TextStyle(fontSize: 22)),
         content: Text(
-            '${[
-              if (changes.isNotEmpty) '${changes.length} ${changes.length == 1 ? 'box is' : 'boxes are'} changed',
-              if (newWorkers.isNotEmpty) '${newWorkers.length} new ${newWorkers.length == 1 ? 'employee is' : 'employees are'} added',
-            ].join(' and ')}, not sent.',
+            '${changes.length} ${changes.length == 1 ? 'box is' : 'boxes are'} changed, not sent.',
             style: const TextStyle(fontSize: 18)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('STAY', style: TextStyle(fontSize: 18))),
@@ -279,43 +273,9 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
   }
 
   /// ADD A WORKER: a new employee at the farm, as in Employees > List.
-  Future<void> _addWorker(RefData ref) async {
-    final w = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
-      builder: (_) => _NewEmployeePage(farm: widget.farm, ref: ref, alsoNew: newWorkers),
-    ));
-    if (w == null || !mounted) return;
-    var n = newWorkers.length + 1;
-    while (newWorkers.any((x) => x['key'] == 'new:$n')) {
-      n++;
-    }
-    setState(() => newWorkers.add({'key': 'new:$n', ...w}));
-  }
-
-  /// REMOVE EMPLOYEE: someone of the farm whose hours are all paid.
-  Future<void> _removeEmployee(CaptureStore store, HoursCalendar cal, List<RefPerson> rows) async {
-    final gone = await Navigator.of(context).push<String>(MaterialPageRoute(
-      builder: (_) => _RemoveEmployeePage(
-        farm: widget.farm,
-        today: _today,
-        workers: [for (final p in rows) if (p.farmId == widget.farm.id && !p.id.startsWith('new:')) p],
-        paidUpTo: (id) => store.ref.payEnds[id],
-        unpaidFrom: (id) => phoneUnpaidFrom(ref: store.ref, calendar: cal, changes: changes, employeeId: id),
-      ),
-    ));
-    if (gone == null || !mounted) return;
-    // Their boxes changed here (to nothing -- all paid) go with them.
-    setState(() {
-      changes.removeWhere((k, _) => k.$1 == gone);
-      bad.removeWhere((k) => k.$1 == gone);
-    });
-  }
-
   Future<void> _send(CaptureStore store, List<RefPerson> rows) async {
     if (bad.isNotEmpty) return showNeed(context, 'Some boxes are not hours (in red): type a number like 8 or 8.5, or leave it empty.');
-    final names = {
-      for (final p in store.ref.people) p.id: p.name,
-      for (final w in newWorkers) w['key']: '${w['name']} ${w['surname'] ?? ''}'.trim(),
-    };
+    final names = {for (final p in store.ref.people) p.id: p.name};
     final lines = [
       for (final e in changes.entries.toList()..sort((a, b) => a.key.$2.compareTo(b.key.$2)))
         {'employee_id': e.key.$1, 'employee_name': names[e.key.$1] ?? '', 'date': e.key.$2, 'hours': e.value},
@@ -325,12 +285,9 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       CaptureModule.timesheet,
       {
         'kind': 'calendar',
-        'checked': {'farm_id': widget.farm.id, 'farm_name': widget.farm.name, 'new_workers': newWorkers, 'lines': lines},
+        'checked': {'farm_id': widget.farm.id, 'farm_name': widget.farm.name, 'new_workers': const [], 'lines': lines},
       },
-      [
-        'Hours calendar ${widget.farm.name}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'}, $people ${people == 1 ? 'worker' : 'workers'}',
-        if (newWorkers.isNotEmpty) '${newWorkers.length} new ${newWorkers.length == 1 ? 'employee' : 'employees'}',
-      ].join(', '),
+      'Hours calendar ${widget.farm.name}: ${lines.length} ${lines.length == 1 ? 'day' : 'days'}, $people ${people == 1 ? 'worker' : 'workers'}',
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SavedScreen(task: 'hours', another: (_) => HoursCalendarFlow(farm: widget.farm))));
@@ -407,38 +364,10 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                   height: 54,
                   child: OutlinedButton(
                     key: const Key('same_for_all'),
-                    onPressed: () => runOnce('hours_calendar.fill', () => _sameForAll(cal, g.rows)),
+                    onPressed: () => runOnce('hours_calendar.fill', () => _sameForAll(cal, [for (final p in g.rows) if (!p.id.startsWith('wait:')) p])),
                     child: const Text('SAME HOURS', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 54,
-                      child: OutlinedButton.icon(
-                        key: const Key('add_a_worker'),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                        onPressed: () => runOnce('hours_calendar.add', () => _addWorker(store.ref)),
-                        icon: const Icon(Icons.person_add_alt, size: 22),
-                        label: const FittedBox(child: Text('ADD A WORKER', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: SizedBox(
-                      height: 54,
-                      child: OutlinedButton.icon(
-                        key: const Key('remove_employee'),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                        onPressed: () => runOnce('hours_calendar.remove', () => _removeEmployee(store, cal, g.rows)),
-                        icon: const Icon(Icons.person_remove_alt_1_outlined, size: 22),
-                        label: const FittedBox(child: Text('REMOVE EMPLOYEE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-                      ),
-                    ),
-                  ),
-                ]),
                 ],
               ],
             ),
@@ -476,7 +405,7 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       Container(decoration: const BoxDecoration(border: Border(top: BorderSide(color: NaniniColors.line), left: BorderSide(color: NaniniColors.line))), child: header),
       Expanded(
         child: rows.isEmpty
-            ? const Center(child: Text('No workers on this farm yet: ADD A WORKER.', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, color: NaniniColors.muted)))
+            ? const Center(child: Text('No workers on this farm yet: ADD EMPLOYEE on the Hours page.', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, color: NaniniColors.muted)))
             : ListView(
                 key: const Key('calendar_rows'),
                 children: [
@@ -492,8 +421,8 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
                               child: Text.rich(
                                 TextSpan(children: [
                                   TextSpan(text: p.name),
-                                  if (p.id.startsWith('new:'))
-                                    const TextSpan(text: '\nNEW', style: TextStyle(fontSize: 11, color: NaniniColors.rustDark, fontWeight: FontWeight.w800)),
+                                  if (p.id.startsWith('wait:'))
+                                    const TextSpan(text: '\nSent, waiting for the office', style: TextStyle(fontSize: 11, color: NaniniColors.muted, fontWeight: FontWeight.w700)),
                                 ]),
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
@@ -514,6 +443,8 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
 
   Widget _day(HoursCalendar cal, RefPerson p, String? day, Color? weekend, Widget Function(Widget, {Color? color, Border? border, double? w}) cell) {
     if (day == null) return cell(const SizedBox.shrink(), color: NaniniColors.disabledBg);
+    // A new employee the office doesn't have yet: no hours until it does.
+    if (p.id.startsWith('wait:')) return cell(const Icon(Icons.lock_outline, size: 18, color: NaniniColors.muted), color: NaniniColors.disabledBg);
     if (cal.paid(p.id, day)) {
       // Paid: not to be changed -- the box coloured, its hours shown.
       return cell(
@@ -554,6 +485,65 @@ class _HoursCalendarFlowState extends State<HoursCalendarFlow> {
       border: changed || isBad ? Border.all(color: isBad ? NaniniColors.red : NaniniColors.rust, width: 2) : null,
     );
   }
+}
+
+/// New employees this phone sent for [farmId] (Hours > ADD EMPLOYEE, or
+/// written on a timesheet) that the office's list doesn't have yet -- shown
+/// in the calendar, locked ("wait:" ids).
+List<RefPerson> waitingNewEmployees(CaptureStore store, String farmId) {
+  String norm(Object? s) => '${s ?? ''}'.replaceAll(' ', '').toUpperCase();
+  final ids = {for (final p in store.ref.people) if (norm(p.idOrPassport).isNotEmpty) norm(p.idOrPassport)};
+  final names = {for (final p in store.ref.people) if (p.farmId == farmId) p.name.trim().toLowerCase()};
+  return [
+    for (final e in [...store.queue, ...store.sent.where((e) => e.status != 'rejected')])
+      if (e.module == CaptureModule.timesheet && e.payload['checked'] is Map && (e.payload['checked'] as Map)['farm_id'] == farmId)
+        for (final w in (((e.payload['checked'] as Map)['new_workers'] as List?) ?? const []).whereType<Map>())
+          if (norm(w['id_or_passport']).isNotEmpty ? !ids.contains(norm(w['id_or_passport'])) : !names.contains('${w['name']} ${w['surname'] ?? ''}'.trim().toLowerCase()))
+            RefPerson(id: 'wait:${e.id}:${w['key']}', name: '${w['name']} ${w['surname'] ?? ''}'.trim(), farmId: farmId, idOrPassport: w['id_or_passport'] as String?),
+  ];
+}
+
+/// Hours > ADD EMPLOYEE: a new employee at [farm], sent to the office at
+/// once (as a calendar page with no hours: in Employees > List when it's in).
+Future<void> addEmployeeFromHours(BuildContext context, RefItem farm) async {
+  final store = context.read<CaptureStore>();
+  final waiting = [for (final p in waitingNewEmployees(store, farm.id)) {'id_or_passport': p.idOrPassport}];
+  final w = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+    builder: (_) => _NewEmployeePage(farm: farm, ref: store.ref, alsoNew: waiting),
+  ));
+  if (w == null || !context.mounted) return;
+  final name = '${w['name']} ${w['surname'] ?? ''}'.trim();
+  await store.add(
+    CaptureModule.timesheet,
+    {
+      'kind': 'calendar',
+      'checked': {'farm_id': farm.id, 'farm_name': farm.name, 'new_workers': [{'key': 'new:1', ...w}], 'lines': const []},
+    },
+    'New employee at ${farm.name}: $name',
+  );
+  if (context.mounted) showNeed(context, '$name added -- send it to the office');
+}
+
+/// Hours > REMOVE EMPLOYEE: someone of [farm] whose hours are all paid,
+/// sent as left.
+Future<void> removeEmployeeFromHours(BuildContext context, RefItem farm, {String? today}) async {
+  final store = context.read<CaptureStore>();
+  final day = today ?? todayStr();
+  final g = phoneHoursCalendar(
+    ref: store.ref,
+    farmId: farm.id,
+    today: day,
+    pending: [...store.queue, ...store.sent.where((e) => e.status == 'pending' || e.status == 'approving')],
+  );
+  await Navigator.of(context).push<String>(MaterialPageRoute(
+    builder: (_) => _RemoveEmployeePage(
+      farm: farm,
+      today: day,
+      workers: [for (final p in g.rows) if (p.farmId == farm.id) p],
+      paidUpTo: (id) => store.ref.payEnds[id],
+      unpaidFrom: (id) => phoneUnpaidFrom(ref: store.ref, calendar: g.calendar, changes: const {}, employeeId: id),
+    ),
+  ));
 }
 
 typedef _Fill = ({double hours, String from, String to, bool weekdaysOnly, bool overwrite, List<String> ids});
@@ -750,7 +740,7 @@ class _NewEmployeePageState extends State<_NewEmployeePage> {
         step: 1,
         steps: 1,
         question: 'New employee at ${widget.farm.name}',
-        hint: 'As on their ID. They go in Employees > List when the hours are sent.',
+        hint: 'As on their ID. Sent to the office at once: in Employees > List.',
         onBack: () => Navigator.of(context).pop(),
         onNext: _confirm,
         nextLabel: 'CONFIRM',

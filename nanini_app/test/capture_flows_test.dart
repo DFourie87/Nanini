@@ -509,6 +509,10 @@ void main() {
     expect(tester.getTopLeft(find.text('CAPTURE HOURS')).dy, lessThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
     expect(find.text('ADD TIMESHEET'), findsNothing);
     expect(find.text('KG PICKED'), findsNothing);
+    // ADD EMPLOYEE and REMOVE EMPLOYEE below the calendar.
+    expect(find.byKey(const Key('hours_add_employee')), findsOneWidget);
+    expect(find.byKey(const Key('hours_remove_employee')), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const Key('hours_add_employee'))).dy, greaterThan(tester.getTopLeft(find.text('HOURS CALENDAR')).dy));
   });
 
   testWidgets('Diesel: the tank farm people first, others under FROM OTHER FARM', (tester) async {
