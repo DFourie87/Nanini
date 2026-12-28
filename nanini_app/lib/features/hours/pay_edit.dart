@@ -39,7 +39,8 @@ Future<void> showPayLineEditor(BuildContext context, HoursData data, PayLine l, 
             purchases: l.purchases,
             extras: all,
             bankFeeFarm: l.bankFeeFarm,
-            weekendFarms: l.weekendFarms,
+            saturdayFactor: l.saturdayFactor,
+            sundayFactor: l.sundayFactor,
           );
           final groups = <(String?, List<HoursEntry>)>[];
           final special = (data.entries ?? const <HoursEntry>[]).where((h) => ids.contains(h.id) && h.specialRate != null).toList();

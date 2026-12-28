@@ -81,14 +81,20 @@ void main() {
     ));
     await tester.tap(find.text('Run payroll -- Limpopodraai'));
     await tester.pumpAndSettle();
-    expect(find.text('Check before paying (2)'), findsOneWidget);
+    // Long day, missing days, and Gap's Saturday 19 Sep: the weekend tariff asked.
+    expect(find.text('Check before paying (3)'), findsOneWidget);
     expect(find.textContaining('Over 12h on'), findsOneWidget);
+    expect(find.text('Hours on a weekend were clocked'), findsOneWidget);
     await tester.tap(find.text('Pay 3'));
     await tester.pumpAndSettle();
     expect(find.textContaining("tick \"I've checked these\""), findsOneWidget);
     // Unticking the workers concerned: no warnings left.
-    await tester.tap(find.widgetWithText(CheckboxListTile, 'Long'));
-    await tester.tap(find.widgetWithText(CheckboxListTile, 'Gap'));
+    for (final n in ['Long', 'Gap']) {
+      await tester.ensureVisible(find.widgetWithText(CheckboxListTile, n));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxListTile, n));
+      await tester.pumpAndSettle();
+    }
     await tester.pumpAndSettle();
     expect(find.textContaining('Check before paying'), findsNothing);
     expect(tester.takeException(), isNull);

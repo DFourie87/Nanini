@@ -10,16 +10,17 @@ const kBankFee = 110.0;
 /// The farms whose workers pay the bank fee: Haaskraal.
 Set<String> bankFeeFarmIds(Iterable<Farm> farms) => {for (final f in farms) if (f.name.toLowerCase().contains('haaskraal')) f.id};
 
-/// Hours worked on Haaskraal on a Saturday or Sunday are paid at this many
-/// times the worker's tariff (not at a work group's own tariff).
-const kWeekendMultiplier = 1.5;
+/// What hours on a Saturday or a Sunday can be paid at, times the worker's
+/// tariff: chosen per day in Run payroll when weekend hours were clocked
+/// (not for hours at a work group's own tariff). Normal tariff by default.
+const kWeekendFactors = [1.0, 1.5, 2.0];
 
-/// The farms where weekend hours are paid at [kWeekendMultiplier]: Haaskraal.
-Set<String> weekendRateFarmIds(Iterable<Farm> farms) => bankFeeFarmIds(farms);
+String weekendFactorLabel(double f) => f == 1.0 ? 'Normal tariff' : '${f == 1.5 ? '1.5' : f.toStringAsFixed(0)} x tariff';
 
-bool _isWeekend(String date) {
+/// DateTime.saturday or DateTime.sunday, else null.
+int? _weekendDay(String date) {
   final d = DateTime.tryParse(date);
-  return d != null && (d.weekday == DateTime.saturday || d.weekday == DateTime.sunday);
+  return d != null && (d.weekday == DateTime.saturday || d.weekday == DateTime.sunday) ? d.weekday : null;
 }
 
 /// One employee's pay since their last payslip, up to the "pay up to" date --
@@ -33,18 +34,41 @@ class PayLine {
     required this.purchases,
     this.extras = const [],
     this.bankFeeFarm = false,
-    this.weekendFarms = const {},
+    this.saturdayFactor = 1.0,
+    this.sundayFactor = 1.0,
   });
   final Employee employee;
 
-  /// Farms where hours on a Saturday or Sunday are paid at
-  /// [kWeekendMultiplier] x the tariff (Haaskraal): where the day was worked.
-  final Set<String> weekendFarms;
+  /// Hours on a Saturday / a Sunday are paid at this many times the tariff
+  /// ([kWeekendFactors]), as chosen in Run payroll; 1: the normal tariff.
+  final double saturdayFactor;
+  final double sundayFactor;
 
-  /// [e] is weekend work on such a farm, at the worker's tariff.
-  bool atWeekendRate(HoursEntry e) => e.specialRate == null && _isWeekend(e.date) && weekendFarms.contains(e.farmId ?? employee.farmId);
+  /// [l] with hours on a Saturday and a Sunday paid at these factors.
+  PayLine withWeekend(double saturday, double sunday) => PayLine(
+        employee: employee,
+        since: since,
+        entries: entries,
+        kgEntries: kgEntries,
+        purchases: purchases,
+        extras: extras,
+        bankFeeFarm: bankFeeFarm,
+        saturdayFactor: saturday,
+        sundayFactor: sunday,
+      );
 
-  /// Hours paid at [kWeekendMultiplier] x the tariff.
+  /// [e] was clocked on a Saturday ([DateTime.saturday]) or a Sunday at the
+  /// worker's tariff (not a work group's): what the weekend choice is for.
+  bool onWeekend(HoursEntry e, int day) => e.specialRate == null && _weekendDay(e.date) == day;
+
+  double weekendDayHours(int day) => entries.where((e) => onWeekend(e, day)).fold<double>(0, (s, e) => s + e.hours);
+
+  double _factor(int day) => day == DateTime.saturday ? saturdayFactor : sundayFactor;
+
+  /// [e] is weekend work paid at another factor than the tariff.
+  bool atWeekendRate(HoursEntry e) => switch (_weekendDay(e.date)) { final d? => onWeekend(e, d) && _factor(d) != 1.0, null => false };
+
+  /// Hours paid at a weekend factor.
   double get weekendHours => entries.where(atWeekendRate).fold<double>(0, (s, e) => s + e.hours);
 
   /// On a farm whose workers pay the bank fee (Haaskraal).
@@ -77,7 +101,7 @@ class PayLine {
   double get tariff => employee.ratePerHour ?? 0;
 
   /// Hours paid at the tariff: all but those at a work group's own tariff
-  /// and weekend hours on Haaskraal ([weekendHours]).
+  /// and weekend hours at another factor ([weekendHours]).
   double get tariffHours => entries.where((e) => e.specialRate == null && !atWeekendRate(e)).fold<double>(0, (s, e) => s + e.hours);
 
   /// What hours at a work group's tariff are paid at: the group's tariff,
@@ -100,10 +124,11 @@ class PayLine {
       final n = names[r];
       if (n != null && n.length == 1) byRate[r] = SpecialHours(rate: r, hours: byRate[r]!.hours, group: n.single);
     }
-    final weekend = weekendHours;
     return [
       ...byRate.values.toList()..sort((a, b) => a.rate.compareTo(b.rate)),
-      if (weekend > 0) SpecialHours(rate: tariff * kWeekendMultiplier, hours: weekend, label: 'Hours: Weekend'),
+      for (final (day, name) in [(DateTime.saturday, 'Saturday'), (DateTime.sunday, 'Sunday')])
+        if (_factor(day) != 1.0 && weekendDayHours(day) > 0)
+          SpecialHours(rate: tariff * _factor(day), hours: weekendDayHours(day), label: 'Hours: $name (${weekendFactorLabel(_factor(day))})'),
     ];
   }
 
@@ -157,7 +182,7 @@ class SpecialHours {
   /// The work group they were clocked in, when all were in the same one.
   final String? group;
   double get pay => hours * rate;
-  /// The line's own name (Haaskraal's weekend hours: "Hours: Weekend").
+  /// The line's own name (weekend hours: "Hours: Saturday (1.5 x tariff)").
   final String? label;
 
   String get description => label ?? ((group ?? '').trim().isEmpty ? 'Hours at group tariff' : 'Hours: ${group!.trim()}');
@@ -184,7 +209,6 @@ List<PayLine> buildPayRun({
   List<PayExtra> extras = const [],
   bool includeAll = false,
   Set<String> bankFeeFarms = const {},
-  Set<String> weekendFarms = const {},
 }) {
   String? latest(Iterable<String> dates) => dates.isEmpty ? null : dates.reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
 
@@ -212,7 +236,6 @@ List<PayLine> buildPayRun({
       extras: extras.where((x) => x.employeeId == emp.id && x.payslipId == null && x.date.compareTo(payUpTo) <= 0).toList()
         ..sort((a, b) => a.date.compareTo(b.date)),
       bankFeeFarm: bankFeeFarms.contains(emp.farmId),
-      weekendFarms: weekendFarms,
     );
     final somethingToPay = line.hours > 0 || line.kg > 0 || line.tuckshop > 0 || line.extras.isNotEmpty || line.salary > 0;
     // Left and paid up to the day they left (paid out): no longer listed, unless something is still owed.

@@ -385,15 +385,37 @@ class HoursSummaryScreen extends StatelessWidget {
     var busy = false;
     // The warnings looked at ("I've checked these").
     var checked = false;
+    // Hours clocked on a Saturday or a Sunday: paid at the normal tariff
+    // unless chosen otherwise here.
+    var saturday = 1.0, sunday = 1.0;
     final farmNames = {for (final f in data.farms) f.id: farmShort(f)};
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final lines = farmLines.where((l) => picked.contains(l.employee.id)).toList();
+          final all = [for (final l in farmLines) l.withWeekend(saturday, sunday)];
+          final lines = all.where((l) => picked.contains(l.employee.id)).toList();
           final total = lines.fold<double>(0, (s, l) => s + l.nett);
           // Before paying: what to look at, for the workers ticked.
           final warnings = payrollWarnings(lines, farmNames: farmNames);
+          // Weekend hours clocked by the workers ticked, per day.
+          (double, int) clocked(int day) {
+            final w = [for (final l in lines) if (l.weekendDayHours(day) > 0) l.weekendDayHours(day)];
+            return (w.fold<double>(0, (s, h) => s + h), w.length);
+          }
+          final sat = clocked(DateTime.saturday), sun = clocked(DateTime.sunday);
+          final weekend = sat.$2 > 0 || sun.$2 > 0;
+          Widget dayTariff(String day, (double, int) c, double value, ValueChanged<double> set) => Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: DropdownButtonFormField<double>(
+                  key: Key('weekend_$day'),
+                  initialValue: value,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: '$day: ${fmtHours(c.$1)} by ${c.$2} ${c.$2 == 1 ? 'worker' : 'workers'}', isDense: true),
+                  items: [for (final f in kWeekendFactors) DropdownMenuItem(value: f, child: Text(weekendFactorLabel(f)))],
+                  onChanged: (v) => setLocal(() => set(v ?? 1.0)),
+                ),
+              );
           return AlertDialog(
             title: dialogTitleWithError('Run payroll -- $farmLabel', error),
             content: SizedBox(
@@ -403,7 +425,7 @@ class HoursSummaryScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (warnings.isNotEmpty) ...[
+                    if (warnings.isNotEmpty || weekend) ...[
                       Material(
                         color: NaniniColors.amber.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
@@ -412,8 +434,20 @@ class HoursSummaryScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('Check before paying (${warnings.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('Check before paying (${warnings.length + (weekend ? 1 : 0)})', style: const TextStyle(fontWeight: FontWeight.w700)),
                             const Text('Tap one to fix it (then Run payroll again), or untick the worker.', style: TextStyle(color: NaniniColors.muted, fontSize: 12)),
+                            if (weekend) ...[
+                              const ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(Icons.warning_amber, color: NaniniColors.amber),
+                                title: Text('Hours on a weekend were clocked', style: TextStyle(fontWeight: FontWeight.w600)),
+                                subtitle: Text('What should the tariff be? (Hours at a work group\'s own tariff stay as they are.)'),
+                              ),
+                              if (sat.$2 > 0) dayTariff('Saturday', sat, saturday, (v) => saturday = v),
+                              if (sun.$2 > 0) dayTariff('Sunday', sun, sunday, (v) => sunday = v),
+                              const SizedBox(height: 4),
+                            ],
                             for (final w in warnings)
                               ListTile(
                                 dense: true,
@@ -427,7 +461,7 @@ class HoursSummaryScreen extends StatelessWidget {
                                   showPayLineEditor(context, data, w.line, payUpTo);
                                 },
                               ),
-                            if (warnings.any((w) => !w.blocking))
+                            if (weekend || warnings.any((w) => !w.blocking))
                               CheckboxListTile(
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
@@ -450,7 +484,7 @@ class HoursSummaryScreen extends StatelessWidget {
                         TextButton(onPressed: () => setLocal(picked.clear), child: const Text('None')),
                       ],
                     ),
-                    for (final l in farmLines)
+                    for (final l in all)
                       CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -529,7 +563,7 @@ class HoursSummaryScreen extends StatelessWidget {
                   }
                   final noTariff = lines.where((l) => l.hours > 0 && l.tariff <= 0).map((l) => l.employee.displayName).toList();
                   if (noTariff.isNotEmpty) return setLocal(() => error = 'Set a tariff first (tap the worker in Summary) for: ${noTariff.join(', ')}.');
-                  if (warnings.any((w) => !w.blocking) && !checked) {
+                  if ((weekend || warnings.any((w) => !w.blocking)) && !checked) {
                     return setLocal(() => error = "Look at the warnings at the top, then tick \"I've checked these\" (or untick those workers).");
                   }
                   final drafts = [

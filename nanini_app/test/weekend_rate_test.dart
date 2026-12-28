@@ -26,16 +26,15 @@ HoursEntry h(String emp, String date, double hours, {String? farm, double? speci
     );
 
 void main() {
-  test('Haaskraal: hours on a Saturday or Sunday at 1.5 x the tariff; other farms and weekdays at the tariff', () {
+  test('Weekend hours: the normal tariff on every farm, unless another tariff is chosen for Saturday and Sunday', () {
     // Fri 13, Sat 14, Sun 15 Nov 2026.
     final work = [
       h('anna', '2026-11-13', 8),
       h('anna', '2026-11-14', 6),
       h('anna', '2026-11-15', 4),
-      h('ben', '2026-11-14', 6), // Limpopodraai: the tariff
-      h('anna', '2026-11-21', 5, farm: 'fl'), // Haaskraal's worker, a Saturday at Limpopodraai: the tariff
-      h('cas', '2026-11-22', 3, farm: 'fh'), // Limpopodraai's worker, a Sunday at Haaskraal: 1.5 x
+      h('ben', '2026-11-14', 6, farm: 'fl'),
       h('cas', '2026-11-21', 2, farm: 'fh', special: 28, group: 'Potatoes'), // a group's own tariff: as it is
+      h('cas', '2026-11-22', 3, farm: 'fh'),
     ];
     final lines = buildPayRun(
       payUpTo: '2026-11-27',
@@ -44,23 +43,31 @@ void main() {
       kgEntries: const [],
       purchases: const [],
       payslips: const [],
-      weekendFarms: weekendRateFarmIds([limpo, haas]),
     );
     final anna = lines.firstWhere((l) => l.employee.id == 'anna');
-    expect((anna.tariffHours, anna.weekendHours), (13.0, 10.0));
-    expect(anna.hoursPay, 13 * 20 + 10 * 30);
-    expect(anna.specialHours.single.description, 'Hours: Weekend');
-    final slip = draftPayslip(anna, upTo: '2026-11-27', paidDate: '2026-11-27');
-    expect(slip.gross, 560);
-    expect(slip.extras.single, {'description': 'Hours: Weekend', 'hours': 10.0, 'rate': 30.0, 'amount': 300.0});
-    final ben = lines.firstWhere((l) => l.employee.id == 'ben');
-    expect((ben.weekendHours, ben.hoursPay), (0.0, 120.0));
+    // By default: all at the tariff, Haaskraal too.
+    expect((anna.tariffHours, anna.weekendHours, anna.hoursPay), (18.0, 0.0, 18 * 20));
+    expect(anna.specialHours, isEmpty);
+    expect((anna.weekendDayHours(DateTime.saturday), anna.weekendDayHours(DateTime.sunday)), (6.0, 4.0));
+    // Saturday 1.5 x, Sunday 2 x.
+    final a2 = anna.withWeekend(1.5, 2.0);
+    expect((a2.tariffHours, a2.weekendHours), (8.0, 10.0));
+    expect(a2.hoursPay, 8 * 20 + 6 * 30 + 4 * 40);
+    final slip = draftPayslip(a2, upTo: '2026-11-27', paidDate: '2026-11-27');
+    expect(slip.gross, 500);
+    expect(slip.extras, [
+      {'description': 'Hours: Saturday (1.5 x tariff)', 'hours': 6.0, 'rate': 30.0, 'amount': 180.0},
+      {'description': 'Hours: Sunday (2 x tariff)', 'hours': 4.0, 'rate': 40.0, 'amount': 160.0},
+    ]);
+    // Only Sunday chosen: Saturday stays at the tariff.
+    final a3 = anna.withWeekend(1.0, 1.5);
+    expect((a3.tariffHours, a3.hoursPay), (14.0, 14 * 20 + 4 * 30));
+    final ben = lines.firstWhere((l) => l.employee.id == 'ben').withWeekend(2.0, 2.0);
+    expect(ben.hoursPay, 6 * 40);
+    // A work group's own tariff on a Saturday is not a weekend hour.
     final cas = lines.firstWhere((l) => l.employee.id == 'cas');
-    expect((cas.weekendHours, cas.hoursPay), (3.0, 3 * 30 + 2 * 28));
-    // Without the farms given (e.g. the members' run): as before.
-    final plain = buildPayRun(
-        payUpTo: '2026-11-27', employees: [worker('anna', haas)], entries: work, kgEntries: const [], purchases: const [], payslips: const []);
-    expect(plain.single.hoursPay, 23 * 20);
+    expect(cas.weekendDayHours(DateTime.saturday), 0.0);
+    expect(cas.withWeekend(2.0, 2.0).hoursPay, 2 * 28 + 3 * 40);
   });
 
   test('Group hours captured person by person (no group name) on the one line with the group\'s', () {
