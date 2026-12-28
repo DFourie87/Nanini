@@ -210,9 +210,13 @@ Future<pw.Document> buildRunPdf({
       _Col('Tuck shop', 0.75, (p, e) => r(p.tuckshopDeduction), total: r(sum((p) => p.tuckshopDeduction)), kind: _Kind.deduction),
     if (ps.any((p) => p.extraDeductions > 0))
       _Col('Other deductions', 0.95, (p, e) => r(p.extraDeductions), total: r(sum((p) => p.extraDeductions)), kind: _Kind.deduction),
+    if (ps.any((p) => p.atmCarry > 0)) _Col('ATM rounding from last pay', 0.9, (p, e) => r(p.atmCarry), total: r(sum((p) => p.atmCarry)), kind: _Kind.deduction),
     if (ps.any((p) => p.bankFee > 0)) _Col('Bank fee', 0.7, (p, e) => r(p.bankFee), total: r(sum((p) => p.bankFee)), kind: _Kind.deduction),
     _Col('Total deductions', 0.95, (p, e) => r(p.totalDeductions), total: r(sum((p) => p.totalDeductions)), kind: _Kind.deduction, strong: true),
     _Col('Nett pay', 0.9, (p, e) => fmtR(p.nett), total: fmtR(sum((p) => p.nett)), kind: _Kind.nett, strong: true),
+    // Paid by ATM: what the ATM pays (rounded up to the next R20).
+    if (ps.any((p) => p.atmAccessCode != null))
+      _Col('ATM pays', 0.8, (p, e) => p.atmAccessCode != null && p.nett > 0 ? fmtR(p.atmPay) : '', total: fmtR(sum((p) => p.atmAccessCode != null && p.nett > 0 ? p.atmPay : 0)), kind: _Kind.nett),
     // How this worker's nett is paid.
     _Col('Paid by', 0.75, (p, e) => _paidBy(e), text: true),
     _Col('Signature', 1.3, (p, e) => '', text: true),
@@ -630,7 +634,17 @@ pw.Widget _payslip(Payslip payslip, Employee employee, pw.MemoryImage logo, {boo
   // (description, hours (kg for picking), rate, amount)
   final earnings = <(String, String, String, double)>[
     if (p.hoursWorked > 0) ('Hours worked', '${p.hoursWorked.toStringAsFixed(1)} h', '${fmtRCents(p.hourlyRate)} /h', p.hoursWorked * p.hourlyRate),
-    if (p.kgWorked > 0) ('Kg picked', '${p.kgWorked.toStringAsFixed(1)} kg', '${fmtRCents(p.kgRate)} /kg', p.kgWorked * p.kgRate),
+    // A line per rate when the rate changed in the period.
+    if (p.kgLines.length > 1)
+      for (final l in p.kgLines)
+        (
+          'Kg picked from ${fmtDateDisplay('${l['from']}')} (${l['days']} ${l['days'] == 1 ? 'day' : 'days'})',
+          '${((l['kg'] as num?) ?? 0).toStringAsFixed(2)} kg',
+          '${fmtRCents(l['rate'] as num?)} /kg',
+          ((l['amount'] as num?) ?? 0).toDouble(),
+        )
+    else if (p.kgWorked > 0)
+      (p.kgDays > 0 ? 'Kg picked (${p.kgDays} ${p.kgDays == 1 ? 'day' : 'days'})' : 'Kg picked', '${p.kgWorked.toStringAsFixed(2)} kg', '${fmtRCents(p.kgRate)} /kg', p.kgWorked * p.kgRate),
     for (final x in p.extras)
       (
         '${x['description'] ?? 'Extra pay'}',
@@ -648,6 +662,7 @@ pw.Widget _payslip(Payslip payslip, Employee employee, pw.MemoryImage logo, {boo
     if (p.tuckshopDeduction > 0) ('Tuck shop', p.tuckshopDeduction),
     if (p.bankFee > 0) ('Bank fee (cash pay)', p.bankFee),
     for (final x in p.deductionLines) ('${x['description'] ?? 'Other deduction'}', (x['amount'] as num?)?.toDouble() ?? 0),
+    if (p.atmCarry > 0) ('ATM rounding from last pay', p.atmCarry),
   ];
 
   final shade = PdfColor.fromInt(0xFFFBF6EF);
@@ -748,8 +763,22 @@ pw.Widget _payslip(Payslip payslip, Employee employee, pw.MemoryImage logo, {boo
               c(fmtRCents(p.nett), style: pw.TextStyle(fontSize: fs(12), fontWeight: pw.FontWeight.bold, color: _rustDark), right: true),
             ],
           ),
+          // Paid by ATM: rounded up to the next R20 (no R10 notes in the ATM).
+          if (employee.paymentMethod == PaymentMethod.atm && p.nett > 0)
+            pw.TableRow(
+              children: [
+                c('ATM PAYS (next R20)', style: pw.TextStyle(fontSize: fs(12), fontWeight: pw.FontWeight.bold, color: _rustDark)),
+                c(''),
+                c(''),
+                c(fmtRCents(p.atmPay), style: pw.TextStyle(fontSize: fs(12), fontWeight: pw.FontWeight.bold, color: _rustDark), right: true),
+              ],
+            ),
         ],
       ),
+      if (employee.paymentMethod == PaymentMethod.atm && p.atmRounding > 0) ...[
+        pw.SizedBox(height: gap(4)),
+        pw.Text('The ${fmtRCents(p.atmRounding)} rounded up is taken off the next pay.', style: pw.TextStyle(fontSize: fs(9), color: _muted)),
+      ],
       pw.SizedBox(height: gap(16)),
       pw.Text('PAYMENT', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: fs(10), color: _rustDark)),
       pw.SizedBox(height: gap(4)),

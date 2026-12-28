@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../../core/live_rows.dart';
 import '../../core/supabase_client.dart';
 import 'hours_models.dart';
+import 'pickers_models.dart';
 
 class HoursRepository {
   // Paged (watchAllRows): these tables pass the server's 1000-row page, and
@@ -130,6 +131,36 @@ class HoursRepository {
         .lte('sale_date', to.toIso8601String().split('T').first);
     return (rows as List).fold<double>(0, (s, r) => s + ((r['revenue'] as num?)?.toDouble() ?? 0));
   }
+
+  // Picking per kg (docs/sql/pickers_kg.sql).
+  Stream<List<PickerTag>> watchPickerTags() =>
+      watchAllRows('picker_tags', orderBy: 'given_on').map((r) => r.map(PickerTag.fromJson).toList());
+
+  Stream<List<KgRate>> watchKgRates() => watchAllRows('kg_rates', orderBy: 'from_date').map((r) => r.map(KgRate.fromJson).toList());
+
+  /// The rate per kg from [fromDate]; typed again for the same day: replaced.
+  Future<void> saveKgRate({required String farmId, required String fromDate, required double ratePerKg}) =>
+      sb.from('kg_rates').upsert({'farm_id': farmId, 'from_date': fromDate, 'rate_per_kg': ratePerKg}, onConflict: 'farm_id,from_date');
+
+  /// The scale sheet's matched rows ([ScaleMatch.ok]) as kg picked, paid in the next pay run.
+  Future<void> saveScaleKg({required String farmId, required String fileName, required List<ScaleMatch> rows}) => sb.from('kg_entries').insert([
+        for (final m in rows)
+          if (m.ok)
+            {
+              'employee_id': m.employeeId,
+              'farm_id': farmId,
+              'entry_date': m.row.date,
+              'kg': m.row.kg,
+              'rate_per_kg': m.rate,
+              'gross': m.pay,
+              'source': 'scale',
+              'tag_no': m.tagNo,
+              'chip': m.row.chip,
+              'block': m.row.block,
+              'crates': m.row.crates,
+              'scale_file': fileName,
+            },
+      ]);
 
   Stream<List<PayExtra>> watchExtras() =>
       watchAllRows('pay_extras', orderBy: 'entry_date').map((r) => r.map(PayExtra.fromJson).toList());

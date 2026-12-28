@@ -25,6 +25,8 @@ import 'payroll_history.dart';
 import 'hours_payslip_preview.dart' show showPdfPreview, buildWorkGroupsPdf;
 import 'timesheet_pdf.dart';
 import 'pay_run.dart';
+import 'pickers_models.dart';
+import 'pickers_screen.dart';
 import 'pay_widgets.dart';
 
 /// Employees (hub tile): Summary -- pay since the last pay per worker and
@@ -80,6 +82,17 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
             tooltip: 'Print timesheets',
             icon: const Icon(Icons.description_outlined),
             onPressed: () => runOnce('hours_home.timesheets', () => _printTimesheets(context)),
+          ),
+          // Picking per kg (Doornbult): kg rates and the scale sheets.
+          IconButton(
+            key: const Key('hours_pickers'),
+            tooltip: 'Pickers (kg)',
+            icon: const Icon(Icons.scale_outlined),
+            onPressed: () {
+              final farm = data.farms.where((f) => farmPicks(f.name)).firstOrNull;
+              if (farm == null) return showToast(context, 'Still loading -- try again in a moment.');
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => PickersScreen(data: data, farm: farm)));
+            },
           ),
           // Nothing to approve here: what the phones send goes straight in.
         ],

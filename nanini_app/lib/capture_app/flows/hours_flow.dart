@@ -7,6 +7,7 @@ import '../capture_store.dart';
 import '../capture_widgets.dart';
 import '../ref_data.dart';
 import 'hours_calendar_flow.dart';
+import 'pickers_flow.dart';
 import 'work_groups_flow.dart';
 import '../../core/run_once.dart';
 
@@ -159,6 +160,17 @@ class _HoursFlowState extends State<HoursFlow> {
               sub: farm == null ? null : "Type each day's hours for ${farm!.name}'s pay period",
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HoursCalendarFlow(farm: farm!))),
             ),
+            // Picking paid per kg: who has which tag (the scale weighs the tag's chip).
+            if (farm != null && farmPicks(farm!.name)) ...[
+              const SizedBox(height: 12),
+              BigChoice(
+                key: const Key('hours_pickers'),
+                emoji: '🏷️',
+                label: 'PICKERS',
+                sub: 'Tags for picking per kg',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PickersFlow(farm: farm!))),
+              ),
+            ],
           ]),
         );
       case _S.farm:

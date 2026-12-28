@@ -22,6 +22,10 @@ abstract final class CaptureModule {
   /// Who is in which work group (Hours > WORK GROUPS on a phone).
   static const workGroups = 'work_groups';
 
+  /// Pickers' tags (Hours > PICKERS on a phone): payload 'action' add (a new
+  /// picker and their tag), give, replace (a lost tag) or return.
+  static const pickers = 'pickers';
+
   /// A supplier's invoice, credit note or statement photographed on a phone
   /// (the photo itself goes separately, see capture_photos) -- an admin
   /// checks it and allocates it to GL accounts in the Suppliers app.

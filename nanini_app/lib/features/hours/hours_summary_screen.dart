@@ -807,7 +807,9 @@ class _LineTileState extends State<_LineTile> {
                 children: [
                   if (l.tariffHours > 0) line('+', '${fmtHours(_r(l.tariffHours))} × ${fmtRCents(l.tariff)}', l.tariffHours * l.tariff),
                   for (final x in l.specialHours) line('+', '${x.description}: ${fmtHours(_r(x.hours))} × ${fmtRCents(x.rate)}', x.pay),
-                  if (l.kg > 0) line('+', '${_r(l.kg)} kg × ${fmtRCents(l.kgRate)}', l.kgPay),
+                  // A line per kg rate (a new rate from a date in the period).
+                  for (final k in l.kgLines)
+                    line('+', '${k['days']} ${k['days'] == 1 ? 'day' : 'days'}, ${_r(k['kg'] as double)} kg × ${fmtRCents(k['rate'] as double)}', k['amount'] as double),
                   for (final x in l.payExtras)
                     line(
                       '+',
@@ -825,7 +827,10 @@ class _LineTileState extends State<_LineTile> {
                     if (amount.abs() > 0.005) line('−', shop, amount, color: muted),
                   if (l.bankFee > 0) line('−', 'Bank fee', l.bankFee, color: muted),
                   for (final x in l.deductionExtras) line('−', x.description, x.amount, color: muted),
+                  if (l.atmCarry > 0) line('−', 'ATM rounding from last pay', l.atmCarry, color: muted),
                   if (l.deductions > 0) line('=', 'Nett', l.nett, bold: true, color: l.nett < 0 ? NaniniColors.red : null),
+                  // Paid by ATM: rounded up to the next R20; the extra comes off the next pay.
+                  if (l.paidByAtm && l.nett > 0) line('', 'ATM pays (next R20)', l.atmPay, bold: true),
                 ],
               ),
             ),

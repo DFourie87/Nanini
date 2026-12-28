@@ -36,8 +36,13 @@ class PayLine {
     this.bankFeeFarm = false,
     this.saturdayFactor = 1.0,
     this.sundayFactor = 1.0,
+    this.atmCarry = 0,
   });
   final Employee employee;
+
+  /// The extra the last ATM pay was rounded up by ([Payslip.atmRounding]):
+  /// taken off this pay.
+  final double atmCarry;
 
   /// Hours on a Saturday / a Sunday are paid at this many times the tariff
   /// ([kWeekendFactors]), as chosen in Run payroll; 1: the normal tariff.
@@ -55,6 +60,7 @@ class PayLine {
         bankFeeFarm: bankFeeFarm,
         saturdayFactor: saturday,
         sundayFactor: sunday,
+        atmCarry: atmCarry,
       );
 
   /// [e] was clocked on a Saturday ([DateTime.saturday]) or a Sunday: what
@@ -156,6 +162,26 @@ class PayLine {
   double get kgPay => kgEntries.fold<double>(0, (s, k) => s + k.gross);
   double get kgRate => kg > 0 ? kgPay / kg : 0;
 
+  /// Days with kg picked.
+  int get kgDays => {for (final k in kgEntries) k.date}.length;
+
+  /// The kg per rate (a new rate from a date in the period: a line each),
+  /// in date order: {from, days, kg, rate, amount}.
+  List<Map<String, dynamic>> get kgLines {
+    final out = <Map<String, dynamic>>[];
+    for (final k in kgEntries) {
+      final last = out.lastOrNull;
+      if (last != null && ((last['rate'] as double) - k.ratePerKg).abs() < 0.00001) {
+        last['kg'] = (last['kg'] as double) + k.kg;
+        last['amount'] = (last['amount'] as double) + k.gross;
+        (last['_days'] as Set<String>).add(k.date);
+      } else {
+        out.add({'from': k.date, 'kg': k.kg, 'rate': k.ratePerKg, 'amount': k.gross, '_days': {k.date}});
+      }
+    }
+    return [for (final l in out) {'from': l['from'], 'days': (l['_days'] as Set).length, 'kg': l['kg'], 'rate': l['rate'], 'amount': l['amount']}];
+  }
+
   /// A member's fixed salary for this pay run.
   double get salary => employee.monthlySalary ?? 0;
 
@@ -174,8 +200,15 @@ class PayLine {
 
   /// The bank fee ([kBankFee]): Haaskraal, as chosen (else when paid in cash).
   double get bankFee => bankFeeFarm && !employee.isMember && employee.bankFeeDeducted ? kBankFee : 0;
-  double get deductions => paye + uif + rent + loan + tuckshop + bankFee + extraDeductions;
+  double get deductions => paye + uif + rent + loan + tuckshop + bankFee + extraDeductions + atmCarry;
   double get nett => gross - deductions;
+
+  bool get paidByAtm => employee.paymentMethod == PaymentMethod.atm;
+
+  /// Paid by ATM: the nett rounded up to the next R20 (the ATMs have no R10
+  /// notes); the extra ([atmRounding]) comes off the next pay. Else the nett.
+  double get atmPay => paidByAtm ? atmRoundUp(nett) : nett;
+  double get atmRounding => paidByAtm ? double.parse((atmPay - nett).toStringAsFixed(2)) : 0;
 
   /// Logged at a rate other than today's tariff (e.g. before a raise).
   bool get tariffDiffers => entries.any((e) => e.specialRate == null && e.rate > 0 && (e.rate - tariff).abs() > 0.005);
@@ -188,6 +221,14 @@ class PayLine {
     final dates = [...entries.map((e) => e.date), ...kgEntries.map((k) => k.date), ...purchases.map((p) => p.date), ...extras.map((x) => x.date)]..sort();
     return dates.isEmpty ? payUpTo : dates.first;
   }
+}
+
+/// [nett] rounded up to the next R20 (exactly R20s: as is); nothing when
+/// there's nothing to pay.
+double atmRoundUp(double nett) {
+  if (nett <= 0) return 0;
+  final cents = (nett * 100).round();
+  return ((cents + 1999) ~/ 2000) * 20.0;
 }
 
 /// Hours at a work group's own tariff on a pay line.
@@ -232,7 +273,11 @@ List<PayLine> buildPayRun({
   final members = {for (final e in employees) if (e.isMember) e.id};
   final paidByEmployee = <String, String>{};
   final paidByFarm = <String, String>{};
+  // Each employee's latest payslip: its ATM rounding comes off this pay.
+  final lastSlip = <String, Payslip>{};
   for (final p in payslips) {
+    final l = lastSlip[p.employeeId];
+    if (l == null || p.periodEnd.compareTo(l.periodEnd) > 0 || (p.periodEnd == l.periodEnd && p.createdAt.isAfter(l.createdAt))) lastSlip[p.employeeId] = p;
     paidByEmployee[p.employeeId] = latest([p.periodEnd, ?paidByEmployee[p.employeeId]])!;
     if (p.farmId != null && !members.contains(p.employeeId)) paidByFarm[p.farmId!] = latest([p.periodEnd, ?paidByFarm[p.farmId!]])!;
   }
@@ -253,6 +298,7 @@ List<PayLine> buildPayRun({
       extras: extras.where((x) => x.employeeId == emp.id && x.payslipId == null && x.date.compareTo(payUpTo) <= 0).toList()
         ..sort((a, b) => a.date.compareTo(b.date)),
       bankFeeFarm: bankFeeFarms.contains(emp.farmId),
+      atmCarry: lastSlip[emp.id]?.atmRounding ?? 0,
     );
     final somethingToPay = line.hours > 0 || line.kg > 0 || line.tuckshop > 0 || line.extras.isNotEmpty || line.salary > 0;
     // Left and paid up to the day they left (paid out): no longer listed, unless something is still owed.
@@ -319,6 +365,8 @@ Payslip draftPayslip(PayLine l, {required String upTo, required String paidDate,
       hourlyRate: l.tariff,
       kgWorked: l.kg,
       kgRate: l.kgRate,
+      kgDays: l.kgDays,
+      kgLines: l.kgLines,
       // A member's salary, and hours at a work group's tariff, are shown as
       // pay lines of their own.
       extraPay: l.extraPay + l.salary + l.specialPay,
@@ -335,6 +383,8 @@ Payslip draftPayslip(PayLine l, {required String upTo, required String paidDate,
       bankFee: l.bankFee,
       extraDeductions: l.extraDeductions,
       deductionLines: [for (final x in l.deductionExtras) {'description': x.description, 'amount': x.amount}],
+      atmCarry: l.atmCarry,
+      atmRounding: l.atmRounding,
       atmAccessCode: l.employee.paymentMethod == PaymentMethod.atm ? atmCode : null,
       nett: l.nett,
       createdAt: DateTime.now(),

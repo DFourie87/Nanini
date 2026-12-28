@@ -457,6 +457,12 @@ class CaptureStore extends ChangeNotifier {
       } catch (e) {
         debugPrint('Capture hours calendar: $e');
       }
+      // docs/sql/pickers_kg.sql: until it's run, no tags (PICKERS starts empty).
+      try {
+        json['picker_tags'] = await sb.rpc('capture_picker_tags', params: {'p_device_id': deviceId});
+      } catch (e) {
+        debugPrint('Capture picker tags: $e');
+      }
     }
     if (tasks.contains(CaptureTask.production)) {
       // docs/sql/production.sql: until it's run, no fields (and nothing else breaks).

@@ -271,6 +271,7 @@ class RefData {
     this.farmPayEnds = const {},
     this.calendarHours = const {},
     this.unpaidFrom = const {},
+    this.pickerTags = const [],
     this.members = const [],
     this.blocks = const [],
     this.agroProducts = const [],
@@ -326,6 +327,9 @@ class RefData {
   /// Each worker's first day with hours not paid yet (after their last
   /// payslip): REMOVE EMPLOYEE only once all is paid.
   final Map<String, String> unpaidFrom;
+
+  /// The pickers' tags given out now (docs/sql/pickers_kg.sql): Hours > PICKERS.
+  final List<RefPickerTag> pickerTags;
 
   /// Pay data for the Payslips task (only sent to phones that have it).
   final Map<String, dynamic>? payJson;
@@ -392,6 +396,10 @@ class RefData {
         for (final c in ((j['hours_calendar'] as Map?)?['unpaid'] as List?) ?? const [])
           if (c is Map && c['employee_id'] != null && c['from'] != null) '${c['employee_id']}': '${c['from']}'.substring(0, 10),
       },
+      pickerTags: [
+        for (final c in (j['picker_tags'] as List?) ?? const [])
+          if (c is Map && c['tag_no'] != null && c['employee_id'] != null) RefPickerTag.fromJson(c.cast<String, dynamic>()),
+      ],
     );
   }
 
@@ -426,5 +434,23 @@ class RefData {
           ],
           'unpaid': [for (final e in unpaidFrom.entries) {'employee_id': e.key, 'from': e.value}],
         },
+        'picker_tags': pickerTags.map((e) => e.toJson()).toList(),
       };
+}
+
+/// A picker's tag (the number written on it) given out now.
+class RefPickerTag {
+  const RefPickerTag({required this.farmId, required this.tagNo, required this.employeeId, this.givenOn});
+  final String farmId;
+  final String tagNo;
+  final String employeeId;
+  final String? givenOn;
+
+  factory RefPickerTag.fromJson(Map<String, dynamic> j) => RefPickerTag(
+        farmId: '${j['farm_id'] ?? ''}',
+        tagNo: '${j['tag_no']}',
+        employeeId: '${j['employee_id']}',
+        givenOn: j['given_on'] == null ? null : '${j['given_on']}'.substring(0, 10),
+      );
+  Map<String, dynamic> toJson() => {'farm_id': farmId, 'tag_no': tagNo, 'employee_id': employeeId, 'given_on': givenOn};
 }

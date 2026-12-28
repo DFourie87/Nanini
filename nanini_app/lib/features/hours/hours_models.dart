@@ -69,7 +69,7 @@ class HoursEntry {
 }
 
 class KgEntry {
-  KgEntry({required this.id, required this.employeeId, required this.date, required this.kg, required this.ratePerKg, required this.gross, this.farmId});
+  KgEntry({required this.id, required this.employeeId, required this.date, required this.kg, required this.ratePerKg, required this.gross, this.farmId, this.tagNo});
   final String id;
 
   /// The farm picked on (null on older entries: the worker's own farm).
@@ -80,6 +80,9 @@ class KgEntry {
   final double ratePerKg;
   final double gross;
 
+  /// From the scale sheet: the tag weighed (docs/sql/pickers_kg.sql).
+  final String? tagNo;
+
   factory KgEntry.fromJson(Map<String, dynamic> j) => KgEntry(
         id: j['id'] as String,
         employeeId: j['employee_id'] as String,
@@ -88,6 +91,7 @@ class KgEntry {
         ratePerKg: (j['rate_per_kg'] as num).toDouble(),
         gross: (j['gross'] as num).toDouble(),
         farmId: j['farm_id'] as String?,
+        tagNo: j['tag_no'] == null ? null : '${j['tag_no']}',
       );
 }
 
@@ -214,7 +218,24 @@ class Payslip {
     required this.nett,
     required this.createdAt,
     this.atmAccessCode,
+    this.kgDays = 0,
+    this.kgLines = const [],
+    this.atmCarry = 0,
+    this.atmRounding = 0,
   });
+
+  /// Days with kg picked, and the kg per rate ({from, days, kg, rate,
+  /// amount}) -- a line each when the rate changed in the period.
+  final int kgDays;
+  final List<Map<String, dynamic>> kgLines;
+
+  /// Paid by ATM: the last pay's rounding taken off this one, and what this
+  /// pay was rounded up by (to the next R20), to come off the next.
+  final double atmCarry;
+  final double atmRounding;
+
+  /// What the ATM pays out: the nett rounded up (else the nett).
+  double get atmPay => nett + atmRounding;
   final String id;
   final String employeeId;
   final String? farmId;
@@ -255,7 +276,7 @@ class Payslip {
   /// everyone paid by ATM that day, new every payday).
   final String? atmAccessCode;
 
-  double get totalDeductions => paye + uif + rent + loan + tuckshopDeduction + bankFee + extraDeductions;
+  double get totalDeductions => paye + uif + rent + loan + tuckshopDeduction + bankFee + extraDeductions + atmCarry;
 
   factory Payslip.fromJson(Map<String, dynamic> j) => Payslip(
         id: j['id'] as String,
@@ -282,6 +303,10 @@ class Payslip {
         nett: (j['nett'] as num?)?.toDouble() ?? 0,
         createdAt: DateTime.parse(j['created_at'] as String? ?? DateTime.now().toIso8601String()),
         atmAccessCode: j['atm_access_code'] as String?,
+        kgLines: ((j['kg_lines'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList(),
+        kgDays: (j['kg_days'] as num?)?.toInt() ?? 0,
+        atmCarry: (j['atm_carry'] as num?)?.toDouble() ?? 0,
+        atmRounding: (j['atm_rounding'] as num?)?.toDouble() ?? 0,
       );
 
   Map<String, dynamic> toInsert() => {
@@ -309,6 +334,11 @@ class Payslip {
         if (extraDeductions != 0) ...{'extra_deductions': extraDeductions, 'deduction_lines': deductionLines},
         'nett': nett,
         'atm_access_code': ?atmAccessCode,
+        // Only when there is any (docs/sql/pickers_kg.sql), so runs without
+        // still work on a database without these columns yet.
+        if (kgDays > 0) ...{'kg_days': kgDays, 'kg_lines': kgLines},
+        if (atmCarry != 0) 'atm_carry': atmCarry,
+        if (atmRounding != 0) 'atm_rounding': atmRounding,
       };
 }
 
