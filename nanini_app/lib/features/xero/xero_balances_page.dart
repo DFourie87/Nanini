@@ -24,6 +24,7 @@ class XeroHubSide {
     required this.customersOwed,
     required this.suppliers,
     required this.payments,
+    this.docs = const [],
     this.customers = const [],
     this.reports = const [],
     this.received = const [],
@@ -32,6 +33,9 @@ class XeroHubSide {
   final Map<String, double> customersOwed;
   final List<Supplier> suppliers;
   final List<SupplierPayment> payments;
+
+  /// The suppliers' documents (a payment of a till slip isn't taken in).
+  final List<SupplierDoc> docs;
 
   /// The customers, their account sales and payments (to take Xero's in).
   final List<Customer> customers;
@@ -52,6 +56,7 @@ class XeroHubSide {
       customersOwed: {for (final c in customers) c.name: CustomerAccount(c, reports, received).owed},
       suppliers: suppliers,
       payments: payments,
+      docs: docs,
       customers: customers,
       reports: reports,
       received: received,
@@ -108,12 +113,13 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
     final h = hub;
     if (h == null) return;
     try {
-      final r = xeroSupplierPaymentsToAdd(out: await widget.api.moneyOut(kXeroFrom), suppliers: h.suppliers, payments: h.payments);
+      final r = xeroSupplierPaymentsToAdd(out: await widget.api.moneyOut(kXeroFrom), suppliers: h.suppliers, payments: h.payments, docs: h.docs);
       if (!mounted) return;
       if (r.add.isEmpty) {
         await showProblem(
           context,
           'The hub has every supplier payment Xero has from ${fmtDateDisplay(kXeroFrom)} (${r.alreadyIn} already in).'
+          '${r.tillSlips == 0 ? '' : '\n\n${r.tillSlips} paid a till slip (bought at the till, never on the account): left out.'}'
           '${r.notSuppliers.isEmpty ? '' : '\n\nPaid in Xero to contacts that aren\'t hub suppliers (left alone): ${_names(r.notSuppliers)}'}',
           title: 'Nothing new from Xero',
         );
@@ -126,6 +132,7 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
         message:
             '${r.add.take(12).map((p) => '${fmtDateDisplay(p.money.date)}  ${p.supplier.name}  ${fmtRCents(p.money.amount)}  (${p.money.what})').join('\n')}'
             '${r.add.length > 12 ? '\n...' : ''}\n\nTogether ${fmtRCents(total)}. ${r.alreadyIn} already in the hub (from the bank or Xero) are left out.'
+            '${r.tillSlips == 0 ? '' : ' ${r.tillSlips} paid a till slip (never on the account): left out.'}'
             '${r.notSuppliers.isEmpty ? '' : '\n\nNot hub suppliers (left alone): ${_names(r.notSuppliers)}'}',
         confirmLabel: 'Take them in',
       );

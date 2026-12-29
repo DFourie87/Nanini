@@ -100,6 +100,22 @@ void main() {
     expect(r.notSuppliers, {'Wages': 3000.0});
   });
 
+  test('supplier payments from Xero: a bill that is a till slip in the hub (never on the account) is not taken in', () {
+    // Made-up figures.
+    final vkb = Supplier(id: 'v', name: 'VKB');
+    final r = xeroSupplierPaymentsToAdd(
+      out: [out('a', '2026-11-02', 150.00, 'VKB', 'Bill K100'), out('b', '2026-11-20', 900.00, 'VKB', 'Bill A200')],
+      suppliers: [vkb],
+      payments: const [],
+      docs: [
+        SupplierDoc(id: 't', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-11-01', amount: 150, reference: 'K100', cashSale: true),
+        SupplierDoc(id: 'i', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-10-20', amount: 900, reference: 'A200'),
+      ],
+    );
+    expect([for (final p in r.add) p.money.id], ['b']);
+    expect(r.tillSlips, 1);
+  });
+
   testWidgets('the page: balances side by side, and Xero\'s new supplier payments taken in once', (tester) async {
     final client = MockClient((req) async {
       final path = req.url.path;

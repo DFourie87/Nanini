@@ -76,13 +76,21 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
 /// notes), or the same payment from the bank -- the same supplier, within 3
 /// days, the same amount; a bank payment Xero split over several bills
 /// and/or spend money that day counts as one (their total, within R1 for
-/// rounding). Payments to contacts that aren't hub suppliers: their totals
-/// per contact, to say.
-({List<XeroPaymentToAdd> add, int alreadyIn, Map<String, double> notSuppliers}) xeroSupplierPaymentsToAdd({
+/// rounding). A payment of a bill that's a till slip in the hub ([docs]:
+/// bought at the till, never on the supplier's account) isn't taken in --
+/// [tillSlips] says how many. Payments to contacts that aren't hub
+/// suppliers: their totals per contact, to say.
+({List<XeroPaymentToAdd> add, int alreadyIn, int tillSlips, Map<String, double> notSuppliers}) xeroSupplierPaymentsToAdd({
   required List<XeroMoneyOut> out,
   required List<Supplier> suppliers,
   required List<SupplierPayment> payments,
+  List<SupplierDoc> docs = const [],
 }) {
+  final tillSlipBills = {
+    for (final d in docs)
+      if (d.cashSale && d.kind == SupplierDocKind.invoice && (d.reference ?? '').trim().isNotEmpty) 'bill ${d.reference!.trim().toLowerCase()} ${d.supplierId}'
+  };
+  var tillSlips = 0;
   final byName = {for (final s in suppliers) _k(s.name): s};
   final notSuppliers = <String, double>{};
   final taken = [for (final p in payments) p.notes ?? ''].join('\n');
@@ -97,6 +105,10 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
     }
     if (taken.contains('(Xero ${m.id})')) {
       alreadyIn++;
+      continue;
+    }
+    if (tillSlipBills.contains('${m.what.trim().toLowerCase()} ${s.id}')) {
+      tillSlips++;
       continue;
     }
     (groups[(s.id, m.date)] ??= []).add(m);
@@ -136,7 +148,7 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       // (not in Xero either), so not a payment of it.
     }
   }
-  return (add: add, alreadyIn: alreadyIn, notSuppliers: notSuppliers);
+  return (add: add, alreadyIn: alreadyIn, tillSlips: tillSlips, notSuppliers: notSuppliers);
 }
 
 /// Payments a customer made in Xero on one day, to add to the hub as one
