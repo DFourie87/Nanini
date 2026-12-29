@@ -216,7 +216,7 @@ void main() {
     expect(results.single.error, contains('9999/000'));
   });
 
-  test('a till slip paid by card: an approved bill to the supplier, due on its date, with the till rounding -- then paid from ABSA', () async {
+  test('a till slip paid by card: an approved bill to the supplier, due on its date, with the till rounding, awaiting payment', () {
     // Made-up figures.
     final vkb = Supplier(id: 'v', name: 'VKB', category: '3760 - Repairs');
     final slip = SupplierDoc(id: 't1', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-11-10', amount: 115.09, reference: 'K123', vatAmount: 15, cashSale: true, paidBy: 'card', paidAmount: 115.00);
@@ -227,20 +227,6 @@ void main() {
     final items = (j['LineItems'] as List).cast<Map>();
     expect((items.last['Description'], items.last['UnitAmount'], items.last['AccountCode'], items.last['TaxType']),
         ('Rounding at the till', -0.09, items.first['AccountCode'], 'NONE'));
-    final sent = <String, Object?>{};
-    final client = MockClient((req) async {
-      sent[req.url.pathSegments.last] = jsonDecode(req.body);
-      if (req.url.path.endsWith('/Invoices')) {
-        return http.Response(jsonEncode({'Invoices': [{'InvoiceID': 'inv1', 'StatusAttributeString': 'OK'}]}), 200);
-      }
-      return http.Response(jsonEncode({'Payments': [{'PaymentID': 'pay1', 'StatusAttributeString': 'OK'}]}), 200);
-    });
-    final api = XeroApi(client: client, store: MemoryXeroStore()..connection = conn(), wait: (_) async {});
-    final r = await api.sendPaidBills([(bill: j, amount: b.total - 0.09, accountId: 'absa')]);
-    expect((r.single.id, r.single.paid, r.single.error), ('inv1', true, null));
-    expect((sent['Payments'] as Map)['Payments'], [
-      {'Invoice': {'InvoiceID': 'inv1'}, 'Account': {'AccountID': 'absa'}, 'Date': '2026-11-10', 'Amount': 115.0, 'Reference': 'K123'},
-    ]);
   });
 
   test('tax rates: found with or without the "(0%)" Xero\'s API leaves off, else a list of Xero\'s own', () {

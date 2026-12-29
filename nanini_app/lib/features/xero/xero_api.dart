@@ -256,9 +256,9 @@ XeroDraft xeroBillDraft(XeroBill b, Map<String, String> taxTypes, {String fallba
 }
 
 /// A till slip paid by card as a Xero bill (ACCPAY) to its supplier:
-/// approved and due on its date -- the hub then pays it from ABSA
-/// ([XeroApi.sendPaidBills]) -- with the till's [rounding] (charged R4,065.70
-/// for R4,065.79) on the slip's own account, no VAT, so it equals the bank line.
+/// approved, due on its date, awaiting payment -- matched to the bank line
+/// in ABSA's Reconcile -- with the till's [rounding] (charged R4,065.70 for
+/// R4,065.79) on the slip's own account, no VAT, so it equals the bank line.
 Map<String, dynamic> xeroTillSlipBillJson(XeroBill b, Map<String, String> taxTypes, {String fallbackAccount = kXeroSuspense, double rounding = 0}) {
   final j = xeroBillDraft(b, taxTypes, fallbackAccount: fallbackAccount).json;
   final items = [...(j['LineItems'] as List)];
@@ -685,70 +685,6 @@ class XeroApi {
       for (final a in (j['Accounts'] as List? ?? const []))
         if ((a['Status'] ?? 'ACTIVE') == 'ACTIVE') (id: '${a['AccountID']}', name: '${a['Name']}', code: '${a['Code'] ?? ''}'),
     ];
-  }
-
-  /// Xero's active bank accounts with their bank account number (to pick
-  /// the right one by it).
-  Future<List<({String id, String name, String code, String number})>> bankAccountsWithNumber() async {
-    final j = await call('GET', 'Accounts', query: {'where': 'Type=="BANK"'});
-    return [
-      for (final a in (j['Accounts'] as List? ?? const []))
-        if ((a['Status'] ?? 'ACTIVE') == 'ACTIVE')
-          (id: '${a['AccountID']}', name: '${a['Name']}', code: '${a['Code'] ?? ''}', number: '${a['BankAccountNumber'] ?? ''}'),
-    ];
-  }
-
-  /// Sends approved [bills] (Xero's Invoice JSON) and pays each from its
-  /// bank account: for each, in order, the bill's InvoiceID (null: refused,
-  /// [error] says why) and whether it was paid ([error] says why not).
-  Future<List<({String? id, String? error, bool paid})>> sendPaidBills(
-      List<({Map<String, dynamic> bill, double amount, String accountId})> bills) async {
-    final out = <({String? id, String? error, bool paid})>[];
-    for (var i = 0; i < bills.length; i += 50) {
-      final part = bills.sublist(i, min(i + 50, bills.length));
-      final j = await call('PUT', 'Invoices', query: {'summarizeErrors': 'false'}, body: {'Invoices': [for (final b in part) b.bill]});
-      final back = (j['Invoices'] as List?) ?? const [];
-      final ids = <String?>[];
-      final errors = <String?>[];
-      for (var k = 0; k < part.length; k++) {
-        final x = k < back.length ? back[k] as Map<String, dynamic> : const <String, dynamic>{};
-        final e = [for (final v in (x['ValidationErrors'] as List? ?? const [])) '${(v as Map)['Message']}'];
-        final id = x['InvoiceID'] as String?;
-        final ok = e.isEmpty && x['StatusAttributeString'] != 'ERROR' && id != null && id != '00000000-0000-0000-0000-000000000000';
-        ids.add(ok ? id : null);
-        errors.add(ok ? null : (e.isEmpty ? 'not accepted' : e.join('; ')));
-      }
-      final pay = [
-        for (var k = 0; k < part.length; k++)
-          if (ids[k] != null)
-            {
-              'Invoice': {'InvoiceID': ids[k]},
-              'Account': {'AccountID': part[k].accountId},
-              'Date': part[k].bill['Date'],
-              'Amount': _r(part[k].amount),
-              'Reference': part[k].bill['InvoiceNumber'],
-            },
-      ];
-      final paid = <String?>[];
-      if (pay.isNotEmpty) {
-        final p = await call('PUT', 'Payments', query: {'summarizeErrors': 'false'}, body: {'Payments': pay});
-        for (final x in (p['Payments'] as List?) ?? const []) {
-          final e = [for (final v in ((x as Map)['ValidationErrors'] as List? ?? const [])) '${(v as Map)['Message']}'];
-          paid.add(e.isEmpty && x['StatusAttributeString'] != 'ERROR' ? null : (e.isEmpty ? 'payment not accepted' : e.join('; ')));
-        }
-      }
-      var n = 0;
-      for (var k = 0; k < part.length; k++) {
-        if (ids[k] == null) {
-          out.add((id: null, error: errors[k], paid: false));
-          continue;
-        }
-        final e = n < paid.length ? paid[n] : 'Xero did not answer for the payment';
-        n++;
-        out.add((id: ids[k], error: e, paid: e == null));
-      }
-    }
-    return out;
   }
 
   /// Sends spend money ([transactions]: Xero's BankTransaction JSON); for
