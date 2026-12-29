@@ -806,7 +806,10 @@ class _LineTileState extends State<_LineTile> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (l.tariffHours > 0) line('+', '${fmtHours(_r(l.tariffHours))} × ${fmtRCents(l.tariff)}', l.tariffHours * l.tariff),
-                  for (final x in l.specialHours) line('+', '${x.description}: ${fmtHours(_r(x.hours))} × ${fmtRCents(x.rate)}', x.pay),
+                  // Saturday's and Sunday's at the worker's own tariff: each its hours and tariff.
+                  for (final d in l.weekendDays) line('+', '${fmtHours(_r(d.hours))} × ${fmtRCents(d.rate)}', d.hours * d.rate),
+                  for (final x in l.specialHours.where((x) => !x.description.startsWith('Hours worked : ')))
+                    line('+', '${x.description}: ${fmtHours(_r(x.hours))} × ${fmtRCents(x.rate)}', x.pay),
                   // A line per kg rate (a new rate from a date in the period).
                   for (final k in l.kgLines)
                     line('+', '${k['days']} ${k['days'] == 1 ? 'day' : 'days'}, ${_r(k['kg'] as double)} kg × ${fmtRCents(k['rate'] as double)}', k['amount'] as double),

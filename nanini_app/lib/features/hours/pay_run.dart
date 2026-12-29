@@ -76,11 +76,24 @@ class PayLine {
 
   double _factor(int day) => day == DateTime.saturday ? saturdayFactor : sundayFactor;
 
-  /// [e] is weekend work paid at another factor than the tariff.
-  bool atWeekendRate(HoursEntry e) => switch (_weekendDay(e.date)) { final d? => onWeekend(e, d) && _factor(d) != 1.0, null => false };
+  /// [e] is weekend work at a work group's tariff paid at another factor
+  /// than the tariff.
+  bool atWeekendRate(HoursEntry e) =>
+      e.specialRate != null && switch (_weekendDay(e.date)) { final d? => _factor(d) != 1.0, null => false };
 
-  /// Hours paid at a weekend factor.
-  double get weekendHours => entries.where(atWeekendRate).fold<double>(0, (s, e) => s + e.hours);
+  /// [e] is weekend work at the worker's own tariff: a line of its own.
+  bool ownWeekend(HoursEntry e) => e.specialRate == null && _weekendDay(e.date) != null;
+
+  /// Hours on a Saturday and a Sunday at the worker's own tariff.
+  double get weekendHours => entries.where(ownWeekend).fold<double>(0, (s, e) => s + e.hours);
+
+  /// The worker's own-tariff hours on Saturday and on Sunday, each at its
+  /// tariff (the tariff times the day's factor): the Summary's lines.
+  List<({int day, double hours, double rate})> get weekendDays => [
+        for (final day in const [DateTime.saturday, DateTime.sunday])
+          if (entries.where((e) => e.specialRate == null && onWeekend(e, day)).fold<double>(0, (s, e) => s + e.hours) case final h when h > 0)
+            (day: day, hours: h, rate: tariff * _factor(day)),
+      ];
 
   /// On a farm whose workers pay the bank fee (Haaskraal).
   final bool bankFeeFarm;
@@ -111,9 +124,9 @@ class PayLine {
   /// Tariff step and used for the whole period.
   double get tariff => employee.ratePerHour ?? 0;
 
-  /// Hours paid at the tariff: all but those at a work group's own tariff
-  /// and weekend hours at another factor ([weekendHours]).
-  double get tariffHours => entries.where((e) => e.specialRate == null && !atWeekendRate(e)).fold<double>(0, (s, e) => s + e.hours);
+  /// Hours paid at the tariff on a weekday: all but those at a work group's
+  /// own tariff and the weekend's ([weekendDays], a line of their own).
+  double get tariffHours => entries.where((e) => e.specialRate == null && !ownWeekend(e)).fold<double>(0, (s, e) => s + e.hours);
 
   /// What hours at a work group's tariff are paid at: the group's tariff,
   /// or the worker's own when that's higher (potatoes: R28.00, or more).
@@ -135,14 +148,21 @@ class PayLine {
       final n = names[r];
       if (n != null && n.length == 1) byRate[r] = SpecialHours(rate: r, hours: byRate[r]!.hours, group: n.single);
     }
-    // Weekend hours at a chosen factor: per day, at the worker's tariff and
-    // per work group tariff.
-    final weekend = <SpecialHours>[];
+    // Weekend hours at the worker's tariff: a line each for Saturday and
+    // Sunday when their tariffs differ, else one for the weekend.
+    final days = weekendDays;
+    final weekend = <SpecialHours>[
+      if (days.length == 2 && days[0].rate == days[1].rate)
+        SpecialHours(rate: days[0].rate, hours: days[0].hours + days[1].hours, label: 'Hours worked : Weekend')
+      else if (saturdayFactor == sundayFactor)
+        for (final d in days) SpecialHours(rate: d.rate, hours: d.hours, label: 'Hours worked : Weekend')
+      else
+        for (final d in days) SpecialHours(rate: d.rate, hours: d.hours, label: 'Hours worked : ${d.day == DateTime.saturday ? 'Saturday' : 'Sunday'}'),
+    ];
+    // At a work group's tariff, a chosen factor: per day and group tariff.
     for (final (day, name) in [(DateTime.saturday, 'Saturday'), (DateTime.sunday, 'Sunday')]) {
       final f = _factor(day);
       if (f == 1.0) continue;
-      final own = entries.where((e) => onWeekend(e, day) && e.specialRate == null).fold<double>(0, (s, e) => s + e.hours);
-      if (own > 0) weekend.add(SpecialHours(rate: tariff * f, hours: own, label: 'Hours: $name (${weekendFactorLabel(f)})'));
       final group = <double, (double, Set<String>)>{};
       for (final e in entries.where((e) => onWeekend(e, day) && e.specialRate != null)) {
         final g = group[groupRate(e)];
@@ -245,7 +265,7 @@ class SpecialHours {
   /// The work group they were clocked in, when all were in the same one.
   final String? group;
   double get pay => hours * rate;
-  /// The line's own name (weekend hours: "Hours: Saturday (1.5 x tariff)").
+  /// The line's own name (weekend hours: "Hours worked : Weekend").
   final String? label;
 
   String get description => label ?? ((group ?? '').trim().isEmpty ? 'Hours at group tariff' : 'Hours: ${group!.trim()}');

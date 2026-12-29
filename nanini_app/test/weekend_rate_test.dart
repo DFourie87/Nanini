@@ -45,9 +45,10 @@ void main() {
       payslips: const [],
     );
     final anna = lines.firstWhere((l) => l.employee.id == 'anna');
-    // By default: all at the tariff, Haaskraal too.
-    expect((anna.tariffHours, anna.weekendHours, anna.hoursPay), (18.0, 0.0, 18 * 20));
-    expect(anna.specialHours, isEmpty);
+    // By default: all at the tariff, Haaskraal too -- the weekend's on a line of its own.
+    expect((anna.tariffHours, anna.weekendHours, anna.hoursPay), (8.0, 10.0, 18 * 20));
+    expect([for (final x in anna.specialHours) (x.description, x.hours, x.rate)], [('Hours worked : Weekend', 10.0, 20.0)]);
+    expect([for (final d in anna.weekendDays) (d.day, d.hours, d.rate)], [(DateTime.saturday, 6.0, 20.0), (DateTime.sunday, 4.0, 20.0)]);
     expect((anna.weekendDayHours(DateTime.saturday), anna.weekendDayHours(DateTime.sunday)), (6.0, 4.0));
     // Saturday 1.5 x, Sunday 2 x.
     final a2 = anna.withWeekend(1.5, 2.0);
@@ -56,23 +57,26 @@ void main() {
     final slip = draftPayslip(a2, upTo: '2026-11-27', paidDate: '2026-11-27');
     expect(slip.gross, 500);
     expect(slip.extras, [
-      {'description': 'Hours: Saturday (1.5 x tariff)', 'hours': 6.0, 'rate': 30.0, 'amount': 180.0},
-      {'description': 'Hours: Sunday (2 x tariff)', 'hours': 4.0, 'rate': 40.0, 'amount': 160.0},
+      {'description': 'Hours worked : Saturday', 'hours': 6.0, 'rate': 30.0, 'amount': 180.0},
+      {'description': 'Hours worked : Sunday', 'hours': 4.0, 'rate': 40.0, 'amount': 160.0},
     ]);
     // Only Sunday chosen: Saturday stays at the tariff.
     final a3 = anna.withWeekend(1.0, 1.5);
-    expect((a3.tariffHours, a3.hoursPay), (14.0, 14 * 20 + 4 * 30));
+    expect((a3.tariffHours, a3.hoursPay), (8.0, 14 * 20 + 4 * 30));
+    // Both days 1.5 x: one weekend line.
+    expect([for (final x in anna.withWeekend(1.5, 1.5).specialHours) (x.description, x.hours, x.rate)], [('Hours worked : Weekend', 10.0, 30.0)]);
     final ben = lines.firstWhere((l) => l.employee.id == 'ben').withWeekend(2.0, 2.0);
     expect(ben.hoursPay, 6 * 40);
     // A work group's own tariff on a Saturday: times the group's tariff.
     final cas = lines.firstWhere((l) => l.employee.id == 'cas');
     expect(cas.weekendDayHours(DateTime.saturday), 2.0);
     expect(cas.hoursPay, 2 * 28 + 3 * 20);
+    expect([for (final x in cas.specialHours) (x.description, x.hours, x.rate)], [('Hours: Potatoes', 2.0, 28.0), ('Hours worked : Weekend', 3.0, 20.0)]);
     final c2 = cas.withWeekend(1.5, 2.0);
     expect(c2.hoursPay, 2 * 42 + 3 * 40);
     expect([for (final x in c2.specialHours) (x.description, x.hours, x.rate)], [
+      ('Hours worked : Sunday', 3.0, 40.0),
       ('Hours: Saturday, Potatoes (1.5 x tariff)', 2.0, 42.0),
-      ('Hours: Sunday (2 x tariff)', 3.0, 40.0),
     ]);
   });
 
