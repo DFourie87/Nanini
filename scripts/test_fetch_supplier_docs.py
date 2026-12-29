@@ -646,6 +646,14 @@ class Emails(unittest.TestCase):
                          "INV141-067305")
         self.assertEqual(f.guess_reference("", "invoice", "", "SIN408297(NOVON).pdf"), "SIN408297")
 
+    def test_sage_copy_tax_invoice_number_under_the_heading(self):
+        # Made-up figures, laid out as SRT's older Sage invoices.
+        text = ("Copy Tax Invoice\nSome Trading 123 CC\nNumber: INV0000123\nDate: 17/12/2026\nPage: 1/1\n"
+                "Reference: SLIP 1\nVAT No: 4000000000\nDue Date 22/12/2026\n")
+        self.assertEqual(f.guess_reference(text, "invoice", "", "NANINI_INV0000123.pdf"), "INV0000123")
+        # Not under an invoice heading: not taken as the invoice number.
+        self.assertIsNone(f.guess_reference("Statement\nNumber: ACC12345\n", "invoice", "", "x.pdf"))
+
     def test_vkb_invoice_number_with_three_digits_from_the_file_name(self):
         self.assertEqual(f.guess_reference("", "invoice", "", "ERAH833.pdf"), "ERAH833")
         self.assertEqual(f.guess_reference("", "invoice", "", "PBAH199617.pdf"), "PBAH199617")

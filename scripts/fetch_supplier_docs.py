@@ -697,6 +697,10 @@ NAME_REF = re.compile(r"^[A-Z]{2,6}-?\d{3,}$")
 SAGE_NAME = re.compile(r"^\s*([A-Z]{2,6}-?\d[\d-]{3,})\s*\(")  # "SIN408297(...)", Agrico "INV141-067305(NAN005-01-AR)..."
 
 
+# Sage: "Number: INV0005238" (a line of its own under the heading).
+SAGE_NUMBER = re.compile(r"^\s*number\s*:\s*([A-Z]{2,6}\d{4,})\s*$", re.I)
+
+
 # Nulandis: "1467 Tax Invoice TJ11493" -- the number straight after the heading.
 TAX_INVOICE_NO = re.compile(r"\btax\s+invoice\s+([A-Z]{1,4}\d{4,})\b", re.I)
 
@@ -713,6 +717,13 @@ def guess_reference(text, kind, subject="", filename=""):
     for i, line in enumerate(lines[:-1]):
         if re.search(r"\binv\s+date\b.*\binvoice\s*$", line, re.I):
             m = re.search(r"\b([A-Z]{2,6}\d{4,})\s*$", lines[i + 1])
+            if m:
+                return m.group(1)
+    # Sage (SRT's older invoices): a "Copy Tax Invoice" / "Tax Invoice" /
+    # "Credit Note" heading, then "Number: INV0005238" a few lines down.
+    if lines and re.match(r"^\s*(?:copy\s+)?(?:tax\s+invoice|invoice|credit\s+note)\s*$", lines[0], re.I):
+        for line in lines[1:12]:
+            m = SAGE_NUMBER.match(line)
             if m:
                 return m.group(1)
     m = SAGE_NAME.match(pathlib.Path(filename or "").stem)
