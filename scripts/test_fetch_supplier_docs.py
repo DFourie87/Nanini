@@ -1338,7 +1338,7 @@ Closing Balance as at: 31/12/2026 R 500.00
     def test_the_ones_the_app_doesnt_have_are_brought_in_to_check(self):
         class App:
             added = []
-            def has_invoice(self, supplier, ref):
+            def has_invoice(self, supplier, ref, doc_date=None, amount=None):
                 return ref == "INV0005140"
             def add(self, supplier, pdf, filename, guess, sender, subject, sent, key, note=None):
                 self.added.append((guess["reference"], guess["kind"], guess["amount"], pdf, key))
@@ -1348,6 +1348,26 @@ Closing Balance as at: 31/12/2026 R 500.00
         self.assertEqual(n, 1)
         self.assertEqual(app.added, [("INV0005130", "invoice", 1234.56, None, "gmail:1:statement.pdf:INV0005130")])
         self.assertIn("INV0005130 2026-12-03 R1,234.56 brought in from the statement", said[0])
+
+    def test_an_emailed_invoice_without_its_number_is_not_brought_in_again(self):
+        # The app has INV0005130 from email, its number not read: same date and amount.
+        class Requests:
+            def __init__(self): self.calls = []
+            def get(self, url, params=None, headers=None, timeout=None):
+                self.calls.append(params)
+                class R:
+                    def __init__(self, rows): self.rows = rows
+                    def raise_for_status(self): pass
+                    def json(self): return self.rows
+                if "reference" in params:
+                    return R([])
+                return R([{"id": "d1", "reference": None}] if params["amount"] == "eq.1234.56" else [])
+        app = f.App.__new__(f.App)
+        app.requests, app.headers, app.dry_run, app.added = Requests(), {}, False, []
+        app.add = lambda supplier, pdf, filename, guess, *a, **k: app.added.append(guess["reference"])
+        n = f.bring_in_statement_invoices(app, {"id": "s", "name": "SRT Fuel"}, self.TEXT, "statement.pdf", "k", "x@y", "Statement", None,
+                                          log=lambda *_: None)
+        self.assertEqual((n, app.added), (1, ["INV0005140"]))
 
 
 if __name__ == "__main__":

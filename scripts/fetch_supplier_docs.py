@@ -1774,13 +1774,24 @@ class App:
                                 headers={**self.headers, "Prefer": "return=minimal"}, timeout=30)
         r.raise_for_status()
 
-    def has_invoice(self, supplier, reference):
-        """An invoice of this number on the supplier's account in the app (any status)."""
+    def has_invoice(self, supplier, reference, doc_date=None, amount=None):
+        """An invoice of this number on the supplier's account in the app (any
+        status) -- or one of that date and amount without a number (emailed,
+        its number not read: SRT's INV0005238 brought in twice)."""
         r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params={
             "select": "id", "supplier_id": f"eq.{supplier['id']}", "kind": "eq.invoice", "reference": f"eq.{reference}"},
             headers=self.headers, timeout=30)
         r.raise_for_status()
-        return bool(r.json())
+        if r.json():
+            return True
+        if doc_date is None or amount is None:
+            return False
+        r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params={
+            "select": "id,reference", "supplier_id": f"eq.{supplier['id']}", "kind": "eq.invoice",
+            "doc_date": f"eq.{doc_date}", "amount": f"eq.{amount}"},
+            headers=self.headers, timeout=30)
+        r.raise_for_status()
+        return any(not (d.get("reference") or "").strip() for d in r.json())
 
     def same_doc(self, supplier, guess):
         """This supplier's document with the same kind, date, amount (and
@@ -2056,7 +2067,7 @@ def bring_in_statement_invoices(app, supplier, text, name, key, sender, subject,
         return 0
     added = 0
     for inv in statement_invoices(text):
-        if inv["amount"] is None or app.has_invoice(supplier, inv["reference"]):
+        if inv["amount"] is None or app.has_invoice(supplier, inv["reference"], inv["doc_date"], inv["amount"]):
             continue
         g = {"kind": "invoice", "doc_date": inv["doc_date"], "amount": inv["amount"], "reference": inv["reference"], "due_date": None}
         app.add(supplier, None, f"{inv['reference']} (from the statement)", g, sender, subject, sent, f"{key}:{inv['reference']}",
