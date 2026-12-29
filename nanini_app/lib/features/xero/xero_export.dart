@@ -538,20 +538,100 @@ List<XeroPaymentToMatch> xeroPaymentsToMatch({
   return null;
 }
 
-/// The bank's card payment for till slip [b]: money out of ABSA of the
-/// slip's total, bought (else gone through) within 3 days of the slip,
-/// the closest first -- one that names the supplier ahead of one that
-/// doesn't. Lines in [used] are taken (one bank line pays one slip); null:
-/// none, so it was paid with notes and coins (Petty cash).
-BankLine? tillCardLine(XeroBill b, List<BankLine> lines, Set<BankLine> used) {
+/// The bank's card payment for till slip [b]: money out of ABSA of
+/// [amount] (else the slip's total, within [tolerance]), bought (else gone
+/// through) within 3 days of the slip, the closest first -- one that names
+/// the supplier ahead of one that doesn't. Lines in [used] are taken (one
+/// bank line pays one card payment); null: none in the hub.
+BankLine? tillCardLine(XeroBill b, List<BankLine> lines, Set<BankLine> used, {double? amount, double tolerance = 0.01}) {
+  final want = amount ?? b.total;
   final word = RegExp(r'[a-z]{3,}').firstMatch(b.supplier.name.toLowerCase())?.group(0) ?? '';
   int days(BankLine l) => DateTime.parse(l.spentOn ?? l.date).difference(DateTime.parse(b.doc.date)).inDays.abs();
   final fits = [
     for (final l in lines)
-      if (!used.contains(l) && (l.amount - b.total).abs() < 0.01 && days(l) <= 3) l
+      if (!used.contains(l) && (l.amount - want).abs() < tolerance && days(l) <= 3) l
   ];
   if (fits.isEmpty) return null;
   int score(BankLine l) => days(l) * 2 + (word.isNotEmpty && l.description.toLowerCase().contains(word) ? 0 : 1);
   fits.sort((x, y) => score(x).compareTo(score(y)));
   return fits.first;
+}
+
+/// The most a till rounds its total (to 10c: R4,065.79 charged R4,065.70).
+const kTillRounding = 0.0999;
+
+/// How a till slip goes to Xero: [byCard] from ABSA, else from Petty cash
+/// (paid with notes and coins); the bank [line] of its card payment when
+/// the hub has it; and the till's [rounding] to add to it, so the slip --
+/// or the slips paid with one card payment -- equal what the card was
+/// charged.
+class TillSlipPlan {
+  const TillSlipPlan(this.bill, {required this.byCard, this.line, this.rounding = 0});
+  final XeroBill bill;
+  final bool byCard;
+  final BankLine? line;
+  final double rounding;
+}
+
+/// Each till slip's [TillSlipPlan]. A slip that says what the till charged
+/// ([SupplierDoc.paidAmount]) more than its own total paid for others too:
+/// the same supplier's slips that day that don't say -- the ones adding up
+/// to it, within the till's rounding -- one card payment. A card payment
+/// is matched to the bank line of what was charged (a slip that wasn't read
+/// yet: of its total, within the till's rounding); none in the hub (the
+/// bank statement not in yet): from ABSA still when the slip says card.
+List<TillSlipPlan> tillSlipPlans(List<XeroBill> till, List<BankLine> lines) {
+  bool near(double a, double b) => (a - b).abs() < kTillRounding;
+  final taken = <XeroBill>{};
+  final payments = <(List<XeroBill>, double?)>[];
+  for (final b in till.where((b) => b.doc.paidAmount != null)) {
+    if (taken.contains(b)) continue;
+    final paid = b.doc.paidAmount!;
+    taken.add(b);
+    if (near(paid, b.total)) {
+      payments.add(([b], paid));
+      continue;
+    }
+    final others = [
+      for (final o in till)
+        if (!taken.contains(o) && o.doc.paidAmount == null && o.doc.paidBy != 'cash' && o.supplier.id == b.supplier.id && o.doc.date == b.doc.date) o
+    ];
+    final with_ = _tillSlipsFor(_round(paid - b.total), others);
+    if (with_ == null) {
+      payments.add(([b], null)); // what was charged doesn't add up: as if not read
+    } else {
+      taken.addAll(with_);
+      payments.add(([...with_, b], paid));
+    }
+  }
+  for (final b in till) {
+    if (!taken.contains(b)) payments.add(([b], null));
+  }
+  final used = <BankLine>{};
+  final plans = <XeroBill, TillSlipPlan>{};
+  for (final (slips, paid) in payments) {
+    final last = slips.last; // the one that says what was charged
+    final total = _round(slips.fold(0.0, (t, s) => t + s.total));
+    final line = tillCardLine(last, lines, used, amount: paid ?? total, tolerance: paid != null ? 0.01 : kTillRounding);
+    if (line != null) used.add(line);
+    final card = line != null || slips.any((s) => s.doc.paidBy == 'card');
+    final charged = line?.amount ?? (card ? paid : null);
+    final rounding = charged == null ? 0.0 : _round(charged - total);
+    for (final s in slips) {
+      plans[s] = TillSlipPlan(s, byCard: card, line: line, rounding: s == last && rounding.abs() >= 0.005 ? rounding : 0);
+    }
+  }
+  return [for (final b in till) plans[b]!];
+}
+
+/// The fewest of [slips] (at most 12 looked at) adding up to [amount],
+/// within the till's rounding; null: none do.
+List<XeroBill>? _tillSlipsFor(double amount, List<XeroBill> slips) {
+  final s = slips.take(12).toList();
+  List<XeroBill>? best;
+  for (var mask = 1; mask < 1 << s.length; mask++) {
+    final pick = [for (var i = 0; i < s.length; i++) if (mask & (1 << i) != 0) s[i]];
+    if ((pick.fold(0.0, (t, b) => t + b.total) - amount).abs() < kTillRounding && (best == null || pick.length < best.length)) best = pick;
+  }
+  return best;
 }

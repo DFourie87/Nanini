@@ -260,7 +260,9 @@ XeroDraft xeroBillDraft(XeroBill b, Map<String, String> taxTypes, {String fallba
 /// already paid, with the slip's own lines, accounts and VAT, its number as
 /// the reference: nothing left to pay, only the bank line to match (ABSA,
 /// paid by card) or nothing at all (Petty cash).
-Map<String, dynamic> xeroTillSlipJson(XeroBill b, Map<String, String> taxTypes, String bankAccountId, {String fallbackAccount = kXeroSuspense}) => {
+Map<String, dynamic> xeroTillSlipJson(XeroBill b, Map<String, String> taxTypes, String bankAccountId,
+        {String fallbackAccount = kXeroSuspense, double rounding = 0}) =>
+    {
       'Type': 'SPEND',
       'Contact': {'Name': b.supplier.name.trim()},
       'BankAccount': {'AccountID': bankAccountId},
@@ -281,6 +283,16 @@ Map<String, dynamic> xeroTillSlipJson(XeroBill b, Map<String, String> taxTypes, 
               'TaxType': _taxType(taxTypes, taxName),
               'TaxAmount': ?(tax == null ? null : _r(tax)),
             },
+        // The till's rounding (charged R4,065.70 for R4,065.79): on the
+        // slip's own account, no VAT -- the slip then equals the bank line.
+        if (rounding.abs() >= 0.005)
+          {
+            'Description': 'Rounding at the till',
+            'Quantity': 1,
+            'UnitAmount': _r(rounding),
+            'AccountCode': b.lines.map((l) => l.account ?? '').firstWhere((a) => a.isNotEmpty, orElse: () => fallbackAccount),
+            'TaxType': _taxType(taxTypes, kNoVat),
+          },
       ],
     };
 

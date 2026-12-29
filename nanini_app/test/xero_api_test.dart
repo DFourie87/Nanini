@@ -69,6 +69,41 @@ void main() {
     expect((line['UnitAmount'], line['TaxType'], line['TaxAmount']), (100.0, 'INPUT', 15.0));
   });
 
+  test('till slips: the till rounding, one card payment for several slips, and card-paid slips without their bank line go from ABSA', () {
+    // Made-up figures.
+    final vkb = Supplier(id: 'v', name: 'VKB', category: '3760 - Repairs');
+    SupplierDoc slip(String id, String date, double amount, {String? by, double? paid}) =>
+        SupplierDoc(id: id, supplierId: 'v', kind: SupplierDocKind.invoice, date: date, amount: amount, reference: id, vatAmount: 0, cashSale: true, paidBy: by, paidAmount: paid);
+    final docs = [
+      slip('A1', '2026-11-03', 200.09, by: 'card', paid: 200.00), // rounded at the till
+      slip('B1', '2026-11-05', 100.04, by: 'unknown'), // three rung up together, paid once
+      slip('B2', '2026-11-05', 50.03, by: 'unknown'),
+      slip('B3', '2026-11-05', 20.04, by: 'card', paid: 170.10),
+      slip('C1', '2026-11-07', 80.00, by: 'card', paid: 80.00), // bank line not in the hub yet
+      slip('D1', '2026-11-08', 60.00, by: 'cash', paid: 60.00), // notes and coins
+    ];
+    final bills = xeroBills(purchasesFor([SupplierAccount(vkb, docs, const [])], const [], const [], '2026-11-01', '2026-11-30'));
+    final lines = [
+      BankLine(date: '2026-11-04', spentOn: '2026-11-03', description: 'POS PURCHASE VKB', amount: 200.00),
+      BankLine(date: '2026-11-06', spentOn: '2026-11-05', description: 'POS PURCHASE VKB', amount: 170.10),
+    ];
+    final plans = {for (final p in tillSlipPlans(bills, lines)) p.bill.number: p};
+    expect((plans['A1']!.byCard, plans['A1']!.line, plans['A1']!.rounding), (true, lines[0], -0.09));
+    for (final n in ['B1', 'B2', 'B3']) {
+      expect((plans[n]!.byCard, plans[n]!.line), (true, lines[1]));
+    }
+    expect([for (final n in ['B1', 'B2', 'B3']) plans[n]!.rounding], [0, 0, -0.01]); // 170.11 charged 170.10
+    expect((plans['C1']!.byCard, plans['C1']!.line, plans['C1']!.rounding), (true, null, 0));
+    expect((plans['D1']!.byCard, plans['D1']!.line, plans['D1']!.rounding), (false, null, 0));
+    // The rounding on the slip's own account, no VAT: it then equals the bank line.
+    final j = xeroTillSlipJson(plans['A1']!.bill, taxTypes, 'a', rounding: plans['A1']!.rounding);
+    final items = (j['LineItems'] as List).cast<Map>();
+    expect(items.length, 2);
+    expect((items[1]['Description'], items[1]['UnitAmount'], items[1]['AccountCode'], items[1]['TaxType']),
+        ('Rounding at the till', -0.09, items[0]['AccountCode'], taxTypes[kNoVat]));
+    expect(items.fold<double>(0, (t, l) => t + (l['UnitAmount'] as double) + ((l['TaxAmount'] as double?) ?? 0)), closeTo(200.00, 0.001));
+  });
+
   test('PKCE: the challenge is the base64url SHA-256 of the verifier, no padding', () {
     // As Python's hashlib + urlsafe_b64encode work it out.
     expect(xeroCodeChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r7wW1gFWFOEjXk'), 'bwWFMyPfdG9qreDhH2lmftFx_dFeLDalzcT1gb_j68g');

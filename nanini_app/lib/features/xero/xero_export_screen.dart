@@ -19,7 +19,7 @@ import '../../core/widgets/nanini_app_bar.dart';
 import '../../core/widgets/toast.dart';
 import '../../theme/nanini_theme.dart';
 import '../delivery/delivery_repository.dart';
-import '../petty_cash/cash_slip_models.dart' show BankLine, pettyCashAccount;
+import '../petty_cash/cash_slip_models.dart' show pettyCashAccount;
 import '../petty_cash/cash_slip_repository.dart';
 import '../sales/sales_customers_models.dart';
 import '../sales/sales_models.dart';
@@ -542,9 +542,10 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
   }
 
   /// Till slips (VKB's "kontant belastingfaktuur", paid at the till) to Xero
-  /// as spend money -- already paid, nothing to match by hand: from ABSA when
-  /// the bank shows the card payment (Xero then suggests the bank line to
-  /// match), else from Petty cash (paid with notes and coins). Returns the
+  /// as spend money -- already paid: from ABSA when paid by card (the bank
+  /// shows the card payment, or the slip says KAART; with the till's
+  /// rounding, so it equals the bank line), else from Petty cash (paid with
+  /// notes and coins). Returns the
   /// slips that can't go that way (no such bank account in Xero): sent as
   /// bills instead.
   Future<List<XeroBill>> _sendTillSlips(List<XeroBill> till) async {
@@ -555,34 +556,40 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
       final absa = absaBankAccount(banks);
       final cash = pettyCashAccount(banks);
       final lines = await CashSlipRepository().fetchBankLines();
-      final used = <BankLine>{};
-      final plan = <(XeroBill, ({String id, String name, String code}))>[];
+      final plan = <(TillSlipPlan, ({String id, String name, String code}))>[];
       final asBills = <XeroBill>[];
-      for (final b in till) {
-        final card = absa == null ? null : tillCardLine(b, lines, used);
-        if (card != null) used.add(card);
-        final account = card != null ? absa : cash;
+      for (final p in tillSlipPlans(till, lines)) {
+        final account = p.byCard && absa != null ? absa : cash;
         if (account == null) {
-          asBills.add(b);
+          asBills.add(p.bill);
         } else {
-          plan.add((b, account));
+          plan.add((p, account));
         }
       }
       if (plan.isEmpty) return asBills;
       final taxTypes = await api.taxTypes();
-      final results = await api.sendBankTransactions([for (final (b, a) in plan) xeroTillSlipJson(b, taxTypes, a.id, fallbackAccount: kXeroSuspense)]);
+      final results = await api.sendBankTransactions([
+        for (final (p, a) in plan) xeroTillSlipJson(p.bill, taxTypes, a.id, fallbackAccount: kXeroSuspense, rounding: a.id == absa?.id ? p.rounding : 0)
+      ]);
       final totals = <String, double>{};
       final refused = <String>[];
-      var fromAbsa = 0, fromCash = 0;
+      var fromAbsa = 0, notInBank = 0, fromCash = 0;
       for (var i = 0; i < plan.length; i++) {
-        final (b, a) = plan[i];
+        final (p, a) = plan[i];
+        final b = p.bill;
         final r = results[i];
         if (r.id == null) {
           refused.add('${b.number} (${b.supplier.name}): ${r.error}');
           continue;
         }
         totals[b.doc.id] = b.total;
-        a.id == absa?.id ? fromAbsa++ : fromCash++;
+        if (a.id != absa?.id) {
+          fromCash++;
+        } else if (p.line != null) {
+          fromAbsa++;
+        } else {
+          notInBank++;
+        }
       }
       final marked = totals.isEmpty || await _markSent('supplier_docs', totals);
       final sentTotal = totals.values.fold<double>(0, (t, v) => t + v);
@@ -591,7 +598,10 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
         context,
         [
           if (totals.isNotEmpty) 'Sent ${totals.length} till slip(s) to Xero as purchases already paid, ${fmtRCents(sentTotal)}:',
-          if (fromAbsa > 0) '- $fromAbsa paid by card from ${absa!.name}: in Reconcile, Xero suggests each against its bank line -- press OK.',
+          if (fromAbsa > 0)
+            '- $fromAbsa paid by card from ${absa!.name}: in Reconcile, Xero suggests each against its bank line -- press OK '
+                '(slips paid with one card payment: Find & Match the bank line to them).',
+          if (notInBank > 0) '- $notInBank paid by card from ${absa!.name}, the bank line not in the hub yet: match them in Reconcile.',
           if (fromCash > 0) '- $fromCash paid with cash, from ${cash!.name}: nothing to match.',
           if (refused.isNotEmpty) '\nXero refused ${refused.length} (not marked sent -- fix and send again):\n${refused.take(15).map((r) => '- $r').join('\n')}',
           if (!marked) '\nNOT marked as sent in the hub (run docs/sql/xero_sent.sql).',

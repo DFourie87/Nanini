@@ -1636,6 +1636,7 @@ def guess_all(text, subject, filename, sent):
         g["overdue_amount"] = overdue
     if kind in ("invoice", "credit_note") and CASH_SALE.search(text):
         g["cash_sale"] = True
+        g.update(till_payment(text))
     notice = guess_notice(text)
     if notice:
         g.update(amount=None, reference=None, due_date=None, notice=notice)
@@ -1645,6 +1646,24 @@ def guess_all(text, subject, filename, sent):
 # Paid at the till, not on account (VKB: "KONTANT BELASTINGFAKTUUR",
 # "BETALINGSMETODE : KAART").
 CASH_SALE = re.compile(r"kontant\s+belastingfaktuur|betalingsmetode\s*:\s*(kaart|kontant|card|cash)|cash\s+(tax\s+)?invoice|cash\s+sale", re.I)
+# How a till slip was paid, and what was paid: "BETALINGSMETODE : KAART",
+# "BEDRAG BETAALBAAR: 4065.70" (the till's rounding of TOTAAL 4065.79; on
+# the last of several slips rung up together, all of theirs).
+PAY_METHOD = re.compile(r"betalingsmetode\s*:?\s*(kaart|kontant|card|cash)\b", re.I)
+PAID_AMOUNT = re.compile(r"bedrag\s+betaalbaar\s*:?\s*(-?\d[\d ]*\.\d\d-?)", re.I)
+
+
+def till_payment(text):
+    """A till slip's payment: {"paid_by": "card" / "cash", "paid_amount"}
+    -- what's printed (nothing when the slip doesn't say)."""
+    out = {}
+    m = PAY_METHOD.search(text)
+    if m:
+        out["paid_by"] = "card" if m.group(1).lower() in ("kaart", "card") else "cash"
+    m = PAID_AMOUNT.search(text)
+    if m:
+        out["paid_amount"] = _num(m.group(1).replace(" ", ""))
+    return out
 
 
 def guess_full(text, subject, filename, sent):
@@ -1670,7 +1689,7 @@ def _vat_from_lines(details, lines):
 
 # Columns added by later SQL files (sent only when there's a value).
 NEWER_COLUMNS = ("overdue_amount", "vat_amount", "purchases_amount", "description", "brought_forward", "payments_received", "bill_details",
-                 "cash_sale")
+                 "cash_sale", "paid_by", "paid_amount")
 
 
 class App:
@@ -1908,6 +1927,17 @@ class App:
                 break
         return [d for d in docs if d["id"] not in have]
 
+    def till_slips_unread(self):
+        """Till slips with a PDF whose payment (card or cash, the amount
+        paid) isn't read yet. [] before docs/sql/suppliers_till_paid.sql."""
+        r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs",
+                              params={"select": "id,file_path,file_name,reference,doc_date", "cash_sale": "is.true",
+                                      "paid_by": "is.null", "file_path": "not.is.null"}, headers=self.headers, timeout=60)
+        if r.status_code == 400:
+            return []
+        r.raise_for_status()
+        return r.json()
+
     def docs_of(self, name_start):
         """All documents with a PDF of the suppliers whose name starts so
         (e.g. "Eskom - 8441635490"), to read again."""
@@ -1985,6 +2015,7 @@ def fill_details(app, log=print, reread=None):
                 fields.update({"amount": amount, "due_date": g["due_date"], "doc_date": g["doc_date"]})
                 if g.get("cash_sale"):
                     fields["cash_sale"] = True
+                    fields.update({k: g[k] for k in ("paid_by", "paid_amount") if g.get(k) is not None})
                 if d["kind"] == "statement":
                     fields["overdue_amount"] = g.get("overdue_amount")
                 if g.get("reference") and (not d.get("reference") or (SAGE_NAME.match(pathlib.Path(d.get("file_name") or "").stem)
@@ -2011,6 +2042,24 @@ def fill_details(app, log=print, reread=None):
         log(f"  {d['doc_date']} {d.get('reference') or d.get('file_name')}: {len(lines)} line(s), VAT R{vat:,.2f}")
         filled += 1
     return filled, skipped
+
+
+def fill_till_payments(app, log=print):
+    """The till slips in the app whose payment isn't read yet: card or cash
+    and the amount paid, from their PDFs ("unknown" when the slip doesn't
+    say -- the first of several rung up together). Returns how many."""
+    n = 0
+    for d in app.till_slips_unread():
+        try:
+            pay = till_payment(read_pdf(app.download(d["file_path"])))
+        except Exception as e:
+            log(f"  PROBLEM reading {d.get('file_name')}: {e}")
+            continue
+        app.update_doc(d["id"], {"paid_by": pay.get("paid_by", "unknown"), **({"paid_amount": pay["paid_amount"]} if "paid_amount" in pay else {})})
+        paid = "" if "paid_amount" not in pay else f" R{pay['paid_amount']:,.2f}"
+        log(f"  Till slip {d.get('reference') or d.get('file_name')} {d.get('doc_date')}: paid by {pay.get('paid_by', 'unknown')}{paid}")
+        n += 1
+    return n
 
 
 def email_texts(msg):
@@ -2571,6 +2620,12 @@ def main():
             print(f"Diesel: {n} purchase(s) {'would get' if args.dry_run else 'got'} their invoice and delivery note.")
     except Exception as e:
         print(f"Diesel invoices not linked: {e}")
+    try:
+        n = fill_till_payments(app)
+        if n:
+            print(f"Till slips: {n} {'would get' if args.dry_run else 'got'} how they were paid (card or cash).")
+    except Exception as e:
+        print(f"Till slips' payment not read: {e}")
     return 0 if failed == 0 else 1
 
 

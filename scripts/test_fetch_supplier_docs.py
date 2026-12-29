@@ -1372,3 +1372,11 @@ Closing Balance as at: 31/12/2026 R 500.00
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_till_slip_says_how_it_was_paid_and_what_the_till_charged():
+    # Made-up figures, as VKB's till prints them.
+    slip = ("KONTANT BELASTINGFAKTUUR\nTOTAAL 4065.79\nBETALINGSMETODE : KAART\nBEDRAG BETAALBAAR: 4065.70\n")
+    assert f.till_payment(slip) == {"paid_by": "card", "paid_amount": 4065.70}
+    assert f.till_payment("KONTANT BELASTINGFAKTUUR\nBETALINGSMETODE: KONTANT\n") == {"paid_by": "cash"}
+    assert f.till_payment("KONTANT BELASTINGFAKTUUR\nTOTAAL 39.35\n") == {}  # one of several rung up together

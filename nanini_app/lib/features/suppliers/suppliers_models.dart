@@ -198,6 +198,8 @@ class SupplierDoc {
     this.paymentsReceived = const [],
     this.billDetails,
     this.cashSale = false,
+    this.paidBy,
+    this.paidAmount,
   });
 
   final String id;
@@ -246,6 +248,13 @@ class SupplierDoc {
   /// never on the account.
   final bool cashSale;
 
+  /// A till slip: how it was paid, as printed ('card', 'cash'; 'unknown'
+  /// when the slip doesn't say -- the first of several rung up together;
+  /// null: not read yet), and what the till charged ([paidAmount]: the
+  /// total rounded, or on the last of several, all of theirs).
+  final String? paidBy;
+  final double? paidAmount;
+
   /// An invoice and statement in one (Eskom): this month's charges are the
   /// invoice, the amount due is the balance.
   bool get isBill => kind == SupplierDocKind.statement && purchasesAmount != null;
@@ -276,6 +285,8 @@ class SupplierDoc {
         ],
         billDetails: j['bill_details'] is Map ? BillDetails.fromJson((j['bill_details'] as Map).cast<String, dynamic>()) : null,
         cashSale: j['cash_sale'] == true,
+        paidBy: j['paid_by'] as String?,
+        paidAmount: (j['paid_amount'] as num?)?.toDouble(),
       );
 }
 
