@@ -1370,6 +1370,29 @@ Closing Balance as at: 31/12/2026 R 500.00
         self.assertEqual((n, app.added), (1, ["INV0005140"]))
 
 
+def test_vkb_interest_and_credit_insurance_on_its_statement_are_brought_in_each_month():
+    # Made-up figures, laid out as VKB's statement.
+    text = ("STAAT VIR DIE PERIODE 01/11/2026 TOT 30/11/2026\n"
+            "`301126 SKAD IJB-100001 RENTE - MAANDREK 1 214.11 MD 1 214.11 50 192.65\n"
+            "`301126 SKAD IJB-100002 KREDIETVERSEKERINGSPREMIE 152.59 MD 152.59 50 345.24\n"
+            "`301126 SKAD IJB-100003 RENTE- SEKURITEITS AANDEELHO HF 22.86- 3 858.67-\n")
+    assert f.statement_invoices(text) == [
+        {"doc_date": "2026-11-30", "reference": "IJB-100001", "amount": 1214.11, "description": "Interest on the month account", "vat_amount": 0.0, "charge": True},
+        {"doc_date": "2026-11-30", "reference": "IJB-100002", "amount": 152.59, "description": "Credit insurance premium", "vat_amount": 0.0, "charge": True},
+    ]
+
+    class App:
+        added = []
+        def has_invoice(self, supplier, ref, doc_date=None, amount=None):
+            return ref == "IJB-100002"  # in already
+        def add(self, supplier, pdf, filename, guess, sender, subject, sent, key, note=None):
+            self.added.append((guess["reference"], guess["kind"], guess["amount"], guess["description"], guess["vat_amount"], note))
+    app = App()
+    assert f.bring_in_statement_invoices(app, {"name": "VKB"}, text, "L1.pdf", "k", "x@y", "Staat", None, log=lambda *_: None) == 1
+    assert app.added == [("IJB-100001", "invoice", 1214.11, "Interest on the month account", 0.0,
+                          "From VKB's statement (L1.pdf): interest on the month account charged on the account, no VAT.")]
+
+
 if __name__ == "__main__":
     unittest.main()
 

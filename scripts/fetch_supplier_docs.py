@@ -380,11 +380,36 @@ SAGE_REPORT = re.compile(r"customer\s+transactions\s+report|(opening|closing)\s+
 STATEMENT_INVOICE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})\s+(\S+)\s+Tax\s+Invoice\b.*?R\s?(-?[\d,]+\.\d{2})", re.I | re.M)
 
 
+# VKB's monthly charges on its statement (the month account, "MD"): the
+# interest and the credit insurance premium, no VAT --
+# "301126 SKAD IJB-148949 RENTE - MAANDREK 214.11 MD 214.11 50 192.65".
+# (Not the security shares' interest: "HF", a credit on another account.)
+VKB_CHARGE = re.compile(r"^\W*(\d{2})(\d{2})(\d{2})\s+SKAD\s+(IJB-\d+)\s+(RENTE\b.*?|KREDIETVERSEKERING\w*)\s+(\d{1,3}(?: \d{3})*\.\d{2})\s+MD\b",
+                        re.I | re.M)
+VKB_CHARGE_NAMES = (("kredietversekering", "Credit insurance premium"), ("rente", "Interest on the month account"))
+
+
+def statement_charges(text):
+    """VKB's interest and credit insurance on its statement, each month:
+    [{doc_date, reference, amount, description, vat_amount}]."""
+    out = []
+    for m in VKB_CHARGE.finditer(text):
+        try:
+            day = dt.date(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+        except ValueError:
+            continue
+        what = next(n for k, n in VKB_CHARGE_NAMES if m.group(5).lower().startswith(k))
+        out.append({"doc_date": day, "reference": m.group(4), "amount": parse_money(m.group(6).replace(" ", "")),
+                    "description": what, "vat_amount": 0.0, "charge": True})
+    return out
+
+
 def statement_invoices(text):
     """The tax invoices listed on a statement (Sage's Customer Transactions
-    Report): [{doc_date, reference, amount}]."""
+    Report) and VKB's monthly charges on its statement (interest, credit
+    insurance): [{doc_date, reference, amount}]."""
     if not SAGE_REPORT.search(text):
-        return []
+        return statement_charges(text)
     out = []
     for m in STATEMENT_INVOICE.finditer(text):
         try:
@@ -2118,11 +2143,14 @@ def bring_in_statement_invoices(app, supplier, text, name, key, sender, subject,
     for inv in statement_invoices(text):
         if inv["amount"] is None or app.has_invoice(supplier, inv["reference"], inv["doc_date"], inv["amount"]):
             continue
-        g = {"kind": "invoice", "doc_date": inv["doc_date"], "amount": inv["amount"], "reference": inv["reference"], "due_date": None}
+        g = {"kind": "invoice", "doc_date": inv["doc_date"], "amount": inv["amount"], "reference": inv["reference"], "due_date": None,
+             **{k: inv[k] for k in ("description", "vat_amount") if k in inv}}
+        charge = inv.get("charge")
         app.add(supplier, None, f"{inv['reference']} (from the statement)", g, sender, subject, sent, f"{key}:{inv['reference']}",
-                note=f"From {supplier['name']}'s statement ({name}): its invoice wasn't emailed -- check the amount and VAT.")
-        log(f"  {supplier['name']}: invoice {inv['reference']} {inv['doc_date']} R{inv['amount']:,.2f} brought in from the statement "
-            f"(to check: it wasn't emailed).")
+                note=f"From {supplier['name']}'s statement ({name}): " + (
+                    f"{inv['description'].lower()} charged on the account, no VAT." if charge else "its invoice wasn't emailed -- check the amount and VAT."))
+        log(f"  {supplier['name']}: {inv['description'].lower() if charge else 'invoice'} {inv['reference']} {inv['doc_date']} R{inv['amount']:,.2f} "
+            f"brought in from the statement{'' if charge else ' (to check: it was not emailed)'}.")
         added += 1
     return added
 
