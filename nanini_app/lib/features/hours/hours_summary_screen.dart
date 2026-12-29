@@ -22,6 +22,27 @@ import 'payroll_history.dart';
 import 'pay_widgets.dart';
 import '../../core/run_once.dart';
 
+/// The Saturday and Sunday tariff chosen in Run payroll, per farm (its
+/// id): kept while Run payroll is open, the Summary's lines paid at it.
+/// Else (and once Run payroll is closed) the default, 1.5 x
+/// ([defaultWeekendFactor]).
+final weekendTariffs = ValueNotifier<Map<String, (double, double)>>(const {});
+
+(double, double) weekendTariffsFor(Farm? farm) =>
+    weekendTariffs.value[farm?.id ?? ''] ?? (defaultWeekendFactor(farm), defaultWeekendFactor(farm));
+
+/// [lines] paid at their farm's Saturday and Sunday tariff ([weekendTariffs]).
+List<PayLine> withWeekendTariffs(List<PayLine> lines, List<Farm> farms) {
+  final byId = {for (final f in farms) f.id: f};
+  return [
+    for (final l in lines)
+      if (l.employee.isMember)
+        l
+      else
+        switch (weekendTariffsFor(byId[l.employee.farmId])) { (final sat, final sun) => l.withWeekend(sat, sun) },
+  ];
+}
+
 /// Employees > Summary: the Payslips check (on the capture phones) added up per worker and per
 /// farm -- gross, deductions and nett -- and where payroll is run.
 class HoursSummaryScreen extends StatelessWidget {
@@ -385,9 +406,11 @@ class HoursSummaryScreen extends StatelessWidget {
     var busy = false;
     // The warnings looked at ("I've checked these").
     var checked = false;
-    // Hours clocked on a Saturday or a Sunday: paid at the normal tariff
-    // (Haaskraal: 1.5 x) unless chosen otherwise here.
-    var saturday = defaultWeekendFactor(farm), sunday = defaultWeekendFactor(farm);
+    // Hours clocked on a Saturday or a Sunday: paid at 1.5 x unless chosen
+    // otherwise here -- kept while this is open, the Summary's lines paid at
+    // it; back to 1.5 x once closed.
+    var (saturday, sunday) = weekendTariffsFor(farm);
+    void keep() => weekendTariffs.value = {...weekendTariffs.value, farm?.id ?? '': (saturday, sunday)};
     final farmNames = {for (final f in data.farms) f.id: farmShort(f)};
     await showDialog<void>(
       context: context,
@@ -444,8 +467,14 @@ class HoursSummaryScreen extends StatelessWidget {
                                 title: Text('Hours on a weekend were clocked', style: TextStyle(fontWeight: FontWeight.w600)),
                                 subtitle: Text('What should the tariff be? (Times each hour\'s tariff: the worker\'s, or the work group\'s.)'),
                               ),
-                              if (sat.$2 > 0) dayTariff('Saturday', sat, saturday, (v) => saturday = v),
-                              if (sun.$2 > 0) dayTariff('Sunday', sun, sunday, (v) => sunday = v),
+                              if (sat.$2 > 0) dayTariff('Saturday', sat, saturday, (v) {
+                                saturday = v;
+                                keep();
+                              }),
+                              if (sun.$2 > 0) dayTariff('Sunday', sun, sunday, (v) {
+                                sunday = v;
+                                keep();
+                              }),
                               const SizedBox(height: 4),
                             ],
                             for (final w in warnings)
@@ -615,6 +644,7 @@ class HoursSummaryScreen extends StatelessWidget {
         },
       ),
     );
+    weekendTariffs.value = {...weekendTariffs.value}..remove(farm?.id ?? '');
     final slips = done;
     if (slips == null || !context.mounted) return;
     final total = slips.fold<double>(0, (s, p) => s + p.$1.nett);

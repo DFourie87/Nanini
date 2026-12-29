@@ -12,13 +12,13 @@ Set<String> bankFeeFarmIds(Iterable<Farm> farms) => {for (final f in farms) if (
 
 /// What hours on a Saturday or a Sunday can be paid at, times the hour's
 /// tariff (the worker's, or a work group's own): chosen per day in Run
-/// payroll when weekend hours were clocked. Normal tariff by default
-/// (Haaskraal: 1.5 x, see [defaultWeekendFactor]).
+/// payroll when weekend hours were clocked. 1.5 x by default (see
+/// [defaultWeekendFactor]).
 const kWeekendFactors = [1.0, 1.5, 2.0];
 
-/// The Saturday and Sunday tariff Run payroll starts on: 1.5 x at
-/// Haaskraal, the normal tariff on the other farms. Can still be changed.
-double defaultWeekendFactor(Farm? farm) => farm != null && farm.name.toLowerCase().contains('haaskraal') ? 1.5 : 1.0;
+/// The Saturday and Sunday tariff Run payroll starts on, on every farm:
+/// 1.5 x. Can still be changed there (for that payroll only).
+double defaultWeekendFactor(Farm? farm) => 1.5;
 
 String weekendFactorLabel(double f) => f == 1.0 ? 'Normal tariff' : '${f == 1.5 ? '1.5' : f.toStringAsFixed(0)} x tariff';
 

@@ -102,7 +102,8 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
           : safeIndex == 1
           ? const EmployeeListTab()
           : ListenableBuilder(
-              listenable: data,
+              // The Saturday and Sunday tariff chosen in Run payroll: the lines paid at it.
+              listenable: Listenable.merge([data, weekendTariffs]),
               builder: (context, _) {
                 if (!_farmSet && data.farms.isNotEmpty) {
                   _farmSet = true;
@@ -115,7 +116,7 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
                 final monthStart = '${toDateStr(payUpTo).substring(0, 7)}-01';
                 bool paidThisMonth(String id) => (data.payslips ?? const <Payslip>[]).any((p) => p.employeeId == id && p.periodEnd.compareTo(monthStart) >= 0);
                 final lines = data.loaded
-                    ? buildPayRun(
+                    ? withWeekendTariffs(buildPayRun(
                         payUpTo: toDateStr(payUpTo),
                         employees: data.employees!,
                         entries: data.entries!,
@@ -124,7 +125,7 @@ class _HoursHomeScreenState extends State<HoursHomeScreen> {
                         payslips: data.payslips!,
                         extras: data.extras,
                         bankFeeFarms: bankFeeFarmIds(data.farms),
-                      ).where((l) => scope == kMembersScope ? l.employee.isMember && !paidThisMonth(l.employee.id) : !l.employee.isMember && (scope == null || l.employee.farmId == scope)).toList()
+                      ).where((l) => scope == kMembersScope ? l.employee.isMember && !paidThisMonth(l.employee.id) : !l.employee.isMember && (scope == null || l.employee.farmId == scope)).toList(), data.farms)
                     : <PayLine>[];
                 final members = isManager ? (data.employees ?? const <Employee>[]).where((e) => e.isMember).toList() : <Employee>[];
                 return HoursSummaryScreen(

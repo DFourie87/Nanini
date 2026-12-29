@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/hours/hours_models.dart';
+import 'package:nanini_app/features/hours/hours_summary_screen.dart';
 import 'package:nanini_app/features/hours/pay_run.dart';
 
 // Made-up workers and figures.
@@ -94,5 +95,26 @@ void main() {
       payslips: const [],
     );
     expect([for (final x in lines.single.specialHours) (x.description, x.hours, x.rate)], [('Hours: Potatoes - packhouse', 22.0, 28.0)]);
+  });
+
+  test('The Saturday and Sunday tariff chosen in Run payroll is kept per farm while it is open, and the Summary lines are paid at it', () {
+    final lines = buildPayRun(
+      payUpTo: '2026-11-27',
+      employees: [worker('anna', haas), worker('ben', limpo)],
+      entries: [h('anna', '2026-11-14', 6), h('ben', '2026-11-15', 4)],
+      kgEntries: const [],
+      purchases: const [],
+      payslips: const [],
+      ).toList();
+    // Nothing chosen: 1.5 x on every farm.
+    weekendTariffs.value = const {};
+    var paid = {for (final l in withWeekendTariffs(lines, [limpo, haas])) l.employee.id: l.hoursPay};
+    expect(paid, {'anna': 6 * 30, 'ben': 4 * 30});
+    // Chosen for Limpopodraai: Sunday 2 x -- kept, Haaskraal's left alone.
+    weekendTariffs.value = {'fl': (1.0, 2.0)};
+    expect(weekendTariffsFor(limpo), (1.0, 2.0));
+    paid = {for (final l in withWeekendTariffs(lines, [limpo, haas])) l.employee.id: l.hoursPay};
+    expect(paid, {'anna': 6 * 30, 'ben': 4 * 40});
+    weekendTariffs.value = const {};
   });
 }

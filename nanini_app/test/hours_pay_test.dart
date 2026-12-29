@@ -300,7 +300,7 @@ void main() {
     expect(find.text('Pay 3'), findsOneWidget);
   });
 
-  testWidgets('Run payroll: weekend hours clocked -- asked in the yellow box, Saturday and Sunday each normal, 1.5 x or 2 x', (tester) async {
+  testWidgets('Run payroll: weekend hours clocked -- asked in the yellow box, Saturday and Sunday each 1.5 x (the default), normal or 2 x', (tester) async {
     tester.view.physicalSize = const Size(1080, 3000);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
@@ -323,7 +323,12 @@ void main() {
     expect(find.text('Hours on a weekend were clocked'), findsOneWidget);
     expect(find.text('Saturday: 5h by 1 worker'), findsOneWidget);
     expect(find.text('Sunday: 4h by 1 worker'), findsOneWidget);
-    // The normal tariff by default.
+    // 1.5 x by default, every farm.
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(310))), findsOneWidget); // Anna: 8 x 20 + 5 x 30
+    await tester.tap(find.byKey(const Key('weekend_Saturday')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Normal tariff').last);
+    await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(260))), findsOneWidget); // Anna: 13 h x R20
     await tester.tap(find.byKey(const Key('weekend_Saturday')));
     await tester.pumpAndSettle();
