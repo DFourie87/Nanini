@@ -687,8 +687,8 @@ def guess_statement_due(text):
     return overdue, due
 
 
-# A file named after the document number (VKB: "PBAH199617.pdf").
-NAME_REF = re.compile(r"^[A-Z]{2,6}-?\d{4,}$")
+# A file named after the document number (VKB: "PBAH199617.pdf", "ERAH833.pdf").
+NAME_REF = re.compile(r"^[A-Z]{2,6}-?\d{3,}$")
 
 
 # Sage's file names start with the document number: "INV98096(NAN003)(Kalkor

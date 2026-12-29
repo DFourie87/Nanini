@@ -646,6 +646,11 @@ class Emails(unittest.TestCase):
                          "INV141-067305")
         self.assertEqual(f.guess_reference("", "invoice", "", "SIN408297(NOVON).pdf"), "SIN408297")
 
+    def test_vkb_invoice_number_with_three_digits_from_the_file_name(self):
+        self.assertEqual(f.guess_reference("", "invoice", "", "ERAH833.pdf"), "ERAH833")
+        self.assertEqual(f.guess_reference("", "invoice", "", "PBAH199617.pdf"), "PBAH199617")
+        self.assertIsNone(f.guess_reference("", "invoice", "", "AB12.pdf"))
+
 
 class Novon(unittest.TestCase):
     def test_invoice(self):
