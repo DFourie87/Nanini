@@ -78,9 +78,12 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
 /// and/or spend money that day counts as one (their total, within R1 for
 /// rounding). A payment of a bill that's a till slip in the hub ([docs]:
 /// bought at the till, never on the supplier's account) isn't taken in --
-/// [tillSlips] says how many. Payments to contacts that aren't hub
-/// suppliers: their totals per contact, to say.
-({List<XeroPaymentToAdd> add, int alreadyIn, int tillSlips, Map<String, double> notSuppliers}) xeroSupplierPaymentsToAdd({
+/// [tillSlips] says how many. Nor is a payment of a bill the hub doesn't
+/// have, for a supplier whose invoices the hub keeps (VKB's bills made
+/// only in Xero for till purchases): the hub can't have paid an invoice it
+/// doesn't have -- [notInHub] says how many. Payments to contacts that
+/// aren't hub suppliers: their totals per contact, to say.
+({List<XeroPaymentToAdd> add, int alreadyIn, int tillSlips, int notInHub, Map<String, double> notSuppliers}) xeroSupplierPaymentsToAdd({
   required List<XeroMoneyOut> out,
   required List<Supplier> suppliers,
   required List<SupplierPayment> payments,
@@ -91,6 +94,13 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       if (d.cashSale && d.kind == SupplierDocKind.invoice && (d.reference ?? '').trim().isNotEmpty) 'bill ${d.reference!.trim().toLowerCase()} ${d.supplierId}'
   };
   var tillSlips = 0;
+  // Suppliers whose invoices the hub keeps, and each one's document numbers.
+  final keepsInvoices = {for (final d in docs) if (d.kind == SupplierDocKind.invoice) d.supplierId};
+  final hubNumbers = {
+    for (final d in docs)
+      if ((d.reference ?? '').trim().isNotEmpty) '${d.reference!.trim().toLowerCase()} ${d.supplierId}'
+  };
+  var notInHub = 0;
   final byName = {for (final s in suppliers) _k(s.name): s};
   final notSuppliers = <String, double>{};
   final taken = [for (final p in payments) p.notes ?? ''].join('\n');
@@ -109,6 +119,13 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
     }
     if (tillSlipBills.contains('${m.what.trim().toLowerCase()} ${s.id}')) {
       tillSlips++;
+      continue;
+    }
+    // "Bill 151983": a bill number (one word; a hub bill without a number
+    // goes as "Invoice 02 Sep 2026", so those are left to be taken in).
+    final bill = RegExp(r'^Bill (\S+)$').firstMatch(m.what.trim())?.group(1);
+    if (bill != null && keepsInvoices.contains(s.id) && !hubNumbers.contains('${bill.toLowerCase()} ${s.id}')) {
+      notInHub++;
       continue;
     }
     (groups[(s.id, m.date)] ??= []).add(m);
@@ -148,7 +165,7 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       // (not in Xero either), so not a payment of it.
     }
   }
-  return (add: add, alreadyIn: alreadyIn, tillSlips: tillSlips, notSuppliers: notSuppliers);
+  return (add: add, alreadyIn: alreadyIn, tillSlips: tillSlips, notInHub: notInHub, notSuppliers: notSuppliers);
 }
 
 /// Payments a customer made in Xero on one day, to add to the hub as one

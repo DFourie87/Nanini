@@ -116,6 +116,29 @@ void main() {
     expect(r.tillSlips, 1);
   });
 
+  test('supplier payments from Xero: a bill the hub does not have, for a supplier whose invoices it keeps, is not taken in', () {
+    // Made-up figures.
+    final vkb = Supplier(id: 'v', name: 'VKB');
+    final novon = Supplier(id: 'n', name: 'Novon');
+    final r = xeroSupplierPaymentsToAdd(
+      out: [
+        // Made only in Xero (a till purchase): not on the account.
+        out('a', '2026-10-11', 750.00, 'VKB', 'Bill 470001'),
+        // In the hub.
+        out('b', '2026-11-20', 900.00, 'VKB', 'Bill A200'),
+        // A hub bill without a number: taken in.
+        out('c', '2026-11-21', 80.00, 'VKB', 'Bill Invoice 02 Sep 2026'),
+        // The hub keeps no invoices for Novon: its bills' payments are taken in.
+        out('d', '2026-11-22', 500.00, 'Novon', 'Bill N9'),
+      ],
+      suppliers: [vkb, novon],
+      payments: const [],
+      docs: [SupplierDoc(id: 'i', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-10-20', amount: 900, reference: 'A200')],
+    );
+    expect([for (final p in r.add) p.money.id], ['b', 'c', 'd']);
+    expect(r.notInHub, 1);
+  });
+
   testWidgets('the page: balances side by side, and Xero\'s new supplier payments taken in once', (tester) async {
     final client = MockClient((req) async {
       final path = req.url.path;

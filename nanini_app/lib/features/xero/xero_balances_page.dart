@@ -120,6 +120,7 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
           context,
           'The hub has every supplier payment Xero has from ${fmtDateDisplay(kXeroFrom)} (${r.alreadyIn} already in).'
           '${r.tillSlips == 0 ? '' : '\n\n${r.tillSlips} paid a till slip (bought at the till, never on the account): left out.'}'
+          '${r.notInHub == 0 ? '' : '\n\n${r.notInHub} paid a bill the hub doesn\'t have (made only in Xero): left out.'}'
           '${r.notSuppliers.isEmpty ? '' : '\n\nPaid in Xero to contacts that aren\'t hub suppliers (left alone): ${_names(r.notSuppliers)}'}',
           title: 'Nothing new from Xero',
         );
@@ -133,6 +134,7 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
             '${r.add.take(12).map((p) => '${fmtDateDisplay(p.money.date)}  ${p.supplier.name}  ${fmtRCents(p.money.amount)}  (${p.money.what})').join('\n')}'
             '${r.add.length > 12 ? '\n...' : ''}\n\nTogether ${fmtRCents(total)}. ${r.alreadyIn} already in the hub (from the bank or Xero) are left out.'
             '${r.tillSlips == 0 ? '' : ' ${r.tillSlips} paid a till slip (never on the account): left out.'}'
+            '${r.notInHub == 0 ? '' : ' ${r.notInHub} paid a bill the hub doesn\'t have (made only in Xero): left out.'}'
             '${r.notSuppliers.isEmpty ? '' : '\n\nNot hub suppliers (left alone): ${_names(r.notSuppliers)}'}',
         confirmLabel: 'Take them in',
       );
