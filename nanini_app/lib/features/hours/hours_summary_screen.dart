@@ -23,9 +23,9 @@ import 'pay_widgets.dart';
 import '../../core/run_once.dart';
 
 /// The Saturday and Sunday tariff chosen in Run payroll, per farm (its
-/// id): kept while Run payroll is open, the Summary's lines paid at it.
-/// Else (and once Run payroll is closed) the default, 1.5 x
-/// ([defaultWeekendFactor]).
+/// id): kept until that farm's payroll is run (also when Run payroll is
+/// closed to fix a worker), the Summary's lines paid at it. Else the
+/// default, 1.5 x ([defaultWeekendFactor]).
 final weekendTariffs = ValueNotifier<Map<String, (double, double)>>(const {});
 
 (double, double) weekendTariffsFor(Farm? farm) =>
@@ -407,8 +407,8 @@ class HoursSummaryScreen extends StatelessWidget {
     // The warnings looked at ("I've checked these").
     var checked = false;
     // Hours clocked on a Saturday or a Sunday: paid at 1.5 x unless chosen
-    // otherwise here -- kept while this is open, the Summary's lines paid at
-    // it; back to 1.5 x once closed.
+    // otherwise here -- kept until the payroll is run, the Summary's lines
+    // paid at it; back to 1.5 x once paid.
     var (saturday, sunday) = weekendTariffsFor(farm);
     void keep() => weekendTariffs.value = {...weekendTariffs.value, farm?.id ?? '': (saturday, sunday)};
     final farmNames = {for (final f in data.farms) f.id: farmShort(f)};
@@ -644,7 +644,9 @@ class HoursSummaryScreen extends StatelessWidget {
         },
       ),
     );
-    weekendTariffs.value = {...weekendTariffs.value}..remove(farm?.id ?? '');
+    // Paid: the next payroll starts on 1.5 x again. Not paid (Cancel, or a
+    // warning tapped to fix a worker): the choice stays.
+    if (done != null) weekendTariffs.value = {...weekendTariffs.value}..remove(farm?.id ?? '');
     final slips = done;
     if (slips == null || !context.mounted) return;
     final total = slips.fold<double>(0, (s, p) => s + p.$1.nett);

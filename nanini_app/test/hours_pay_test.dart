@@ -344,6 +344,16 @@ void main() {
     await tester.tap(find.text('Pay 2'));
     await tester.pumpAndSettle();
     expect(find.textContaining("tick \"I've checked these\""), findsOneWidget);
+    // Closed without paying (to fix a worker), and opened again: as chosen.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run payroll -- Limpopodraai'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(fmtR(160))), findsOneWidget); // Ben: 4 x 40
+    expect(find.descendant(of: find.byKey(const Key('weekend_Sunday')), matching: find.text('2 x tariff')), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    weekendTariffs.value = const {};
   });
 
   testWidgets('Run payroll at Haaskraal: Saturday and Sunday start on 1.5 x tariff, still changeable', (tester) async {
