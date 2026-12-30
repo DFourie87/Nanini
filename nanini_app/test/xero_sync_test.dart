@@ -139,6 +139,20 @@ void main() {
     expect(r.notInHub, 1);
   });
 
+  test('supplier payments from Xero: a bank payment Xero split over bills the hub has and bills it does not is already in', () {
+    // Made-up figures. The bank paid R1,000 on the account; Xero matched it
+    // to a bill in the hub (R600) and one made only in Xero (R400).
+    final vkb = Supplier(id: 'v', name: 'VKB');
+    final r = xeroSupplierPaymentsToAdd(
+      out: [out('a', '2026-09-07', 600.00, 'VKB', 'Bill A200'), out('b', '2026-09-07', 400.00, 'VKB', 'Bill 470002')],
+      suppliers: [vkb],
+      payments: [pay('1', 'v', '2026-09-07', 1000.00)],
+      docs: [SupplierDoc(id: 'i', supplierId: 'v', kind: SupplierDocKind.invoice, date: '2026-08-20', amount: 600, reference: 'A200')],
+    );
+    expect(r.add, isEmpty);
+    expect((r.alreadyIn, r.notInHub), (2, 0));
+  });
+
   testWidgets('the page: balances side by side, and Xero\'s new supplier payments taken in once', (tester) async {
     final client = MockClient((req) async {
       final path = req.url.path;

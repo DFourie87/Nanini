@@ -121,15 +121,17 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       tillSlips++;
       continue;
     }
-    // "Bill 151983": a bill number (one word; a hub bill without a number
-    // goes as "Invoice 02 Sep 2026", so those are left to be taken in).
-    final bill = RegExp(r'^Bill (\S+)$').firstMatch(m.what.trim())?.group(1);
-    if (bill != null && keepsInvoices.contains(s.id) && !hubNumbers.contains('${bill.toLowerCase()} ${s.id}')) {
-      notInHub++;
-      continue;
-    }
     (groups[(s.id, m.date)] ??= []).add(m);
   }
+  // "Bill 151983": a bill number (one word; a hub bill without a number
+  // goes as "Invoice 02 Sep 2026", so those are left to be taken in). A bill
+  // the hub doesn't have still counts in a bank payment's total (Xero splits
+  // one bank payment over several bills); only it isn't taken in alone.
+  bool notInHubBill(XeroMoneyOut m, String supplierId) {
+    final bill = RegExp(r'^Bill (\S+)$').firstMatch(m.what.trim())?.group(1);
+    return bill != null && keepsInvoices.contains(supplierId) && !hubNumbers.contains('${bill.toLowerCase()} $supplierId');
+  }
+
   final used = <String>{};
   SupplierPayment? find(String supplierId, String date, double amount, double tolerance) {
     final fits = [
@@ -157,6 +159,8 @@ int _days(String a, String b) => DateTime.parse(a).difference(DateTime.parse(b))
       if (same != null) {
         used.add(same.id);
         alreadyIn++;
+      } else if (notInHubBill(m, supplier.id)) {
+        notInHub++;
       } else if (m.what != 'Spend money') {
         add.add(XeroPaymentToAdd(supplier, m));
       }
