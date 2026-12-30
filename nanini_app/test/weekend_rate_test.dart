@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nanini_app/features/employees/employees_models.dart';
 import 'package:nanini_app/features/hours/hours_models.dart';
 import 'package:nanini_app/features/hours/hours_summary_screen.dart';
@@ -108,13 +109,30 @@ void main() {
       ).toList();
     // Nothing chosen: 1.5 x on every farm.
     weekendTariffs.value = const {};
-    var paid = {for (final l in withWeekendTariffs(lines, [limpo, haas])) l.employee.id: l.hoursPay};
+    var paid = {for (final l in withWeekendTariffs(lines, [limpo, haas], (_) => '')) l.employee.id: l.hoursPay};
     expect(paid, {'anna': 6 * 30, 'ben': 4 * 30});
     // Chosen for Limpopodraai: Sunday 2 x -- kept, Haaskraal's left alone.
-    weekendTariffs.value = {'fl': (1.0, 2.0)};
-    expect(weekendTariffsFor(limpo), (1.0, 2.0));
-    paid = {for (final l in withWeekendTariffs(lines, [limpo, haas])) l.employee.id: l.hoursPay};
+    weekendTariffs.value = {'fl': (1.0, 2.0, '')};
+    expect(weekendTariffsFor(limpo, ''), (1.0, 2.0));
+    // Limpopodraai paid since (here or on another device): back to 1.5 x.
+    expect(weekendTariffsFor(limpo, '2026-11-27'), (1.5, 1.5));
+    paid = {for (final l in withWeekendTariffs(lines, [limpo, haas], (_) => '')) l.employee.id: l.hoursPay};
     expect(paid, {'anna': 6 * 30, 'ben': 4 * 40});
+    weekendTariffs.value = const {};
+  });
+
+  test('The chosen weekend tariff is kept on the device when the hub is closed, and read back', () async {
+    SharedPreferences.setMockInitialValues({});
+    weekendTariffs.value = const {};
+    await loadWeekendTariffs();
+    weekendTariffs.value = {'fh': (1.5, 2.0, '2026-12-11')};
+    await Future<void>.delayed(Duration.zero);
+    expect((await SharedPreferences.getInstance()).getString('weekend_tariffs'), '{"fh":[1.5,2.0,"2026-12-11"]}');
+    // The hub opened again: read back.
+    weekendTariffs.value = const {};
+    SharedPreferences.setMockInitialValues({'weekend_tariffs': '{"fh":[1.5,2.0,"2026-12-11"]}'});
+    await loadWeekendTariffs();
+    expect(weekendTariffsFor(haas, '2026-12-11'), (1.5, 2.0));
     weekendTariffs.value = const {};
   });
 }

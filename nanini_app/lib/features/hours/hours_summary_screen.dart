@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:csv/csv.dart';
 import 'package:provider/provider.dart';
 import '../../core/auth/app_modules.dart';
@@ -23,23 +26,59 @@ import 'pay_widgets.dart';
 import '../../core/run_once.dart';
 
 /// The Saturday and Sunday tariff chosen in Run payroll, per farm (its
-/// id): kept until that farm's payroll is run (also when Run payroll is
-/// closed to fix a worker), the Summary's lines paid at it. Else the
-/// default, 1.5 x ([defaultWeekendFactor]).
-final weekendTariffs = ValueNotifier<Map<String, (double, double)>>(const {});
+/// id), with the farm's last pay end when chosen: kept (on this device, also
+/// when the hub is closed) until that farm's payroll is run -- here or on
+/// another device -- the Summary's lines paid at it. Else the default,
+/// 1.5 x ([defaultWeekendFactor]).
+final weekendTariffs = ValueNotifier<Map<String, (double, double, String)>>(const {});
 
-(double, double) weekendTariffsFor(Farm? farm) =>
-    weekendTariffs.value[farm?.id ?? ''] ?? (defaultWeekendFactor(farm), defaultWeekendFactor(farm));
+const _weekendTariffsKey = 'weekend_tariffs';
+
+/// The kept choices from this device ([weekendTariffs]); from then on each
+/// change is kept.
+Future<void> loadWeekendTariffs() async {
+  final prefs = await SharedPreferences.getInstance();
+  if (weekendTariffs.value.isEmpty) {
+    try {
+      final j = jsonDecode(prefs.getString(_weekendTariffsKey) ?? '{}') as Map<String, dynamic>;
+      weekendTariffs.value = {
+        for (final e in j.entries)
+          if (e.value is List && (e.value as List).length == 3)
+            e.key: (((e.value as List)[0] as num).toDouble(), ((e.value as List)[1] as num).toDouble(), '${(e.value as List)[2]}'),
+      };
+    } catch (_) {
+      // Unreadable: start on the default.
+    }
+  }
+  if (!_saving) {
+    _saving = true;
+    weekendTariffs.addListener(() => prefs.setString(
+        _weekendTariffsKey, jsonEncode({for (final e in weekendTariffs.value.entries) e.key: [e.value.$1, e.value.$2, e.value.$3]})));
+  }
+}
+
+bool _saving = false;
+
+/// The farm's last pay end (yyyy-MM-dd; '' never paid): a choice made
+/// before a later payroll no longer counts.
+String farmLastPay(HoursData data, String? farmId) =>
+    farmPayEnds(data.payslips ?? const [], farmId, data.employees ?? const []).fold('', (a, b) => b.compareTo(a) > 0 ? b : a);
+
+(double, double) weekendTariffsFor(Farm? farm, String lastPay) => switch (weekendTariffs.value[farm?.id ?? '']) {
+      (final sat, final sun, final since) when since == lastPay => (sat, sun),
+      _ => (defaultWeekendFactor(farm), defaultWeekendFactor(farm)),
+    };
 
 /// [lines] paid at their farm's Saturday and Sunday tariff ([weekendTariffs]).
-List<PayLine> withWeekendTariffs(List<PayLine> lines, List<Farm> farms) {
+List<PayLine> withWeekendTariffs(List<PayLine> lines, List<Farm> farms, String Function(String? farmId) lastPay) {
   final byId = {for (final f in farms) f.id: f};
+  final last = <String?, String>{};
   return [
     for (final l in lines)
       if (l.employee.isMember)
         l
       else
-        switch (weekendTariffsFor(byId[l.employee.farmId])) { (final sat, final sun) => l.withWeekend(sat, sun) },
+        switch (weekendTariffsFor(byId[l.employee.farmId], last[l.employee.farmId] ??= lastPay(l.employee.farmId))) { (final sat, final sun) => l.withWeekend(sat, sun) },
   ];
 }
 
@@ -409,8 +448,9 @@ class HoursSummaryScreen extends StatelessWidget {
     // Hours clocked on a Saturday or a Sunday: paid at 1.5 x unless chosen
     // otherwise here -- kept until the payroll is run, the Summary's lines
     // paid at it; back to 1.5 x once paid.
-    var (saturday, sunday) = weekendTariffsFor(farm);
-    void keep() => weekendTariffs.value = {...weekendTariffs.value, farm?.id ?? '': (saturday, sunday)};
+    final lastPay = farmLastPay(data, farm?.id);
+    var (saturday, sunday) = weekendTariffsFor(farm, lastPay);
+    void keep() => weekendTariffs.value = {...weekendTariffs.value, farm?.id ?? '': (saturday, sunday, lastPay)};
     final farmNames = {for (final f in data.farms) f.id: farmShort(f)};
     await showDialog<void>(
       context: context,
