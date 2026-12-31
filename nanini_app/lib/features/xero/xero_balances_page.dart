@@ -69,7 +69,7 @@ class XeroHubSide {
 /// the supplier payments made in Xero taken into the hub (instead of the
 /// bank CSV), each only once.
 class XeroBalancesPage extends StatefulWidget {
-  const XeroBalancesPage({super.key, required this.api, this.loadHub = XeroHubSide.load, this.addPayment, this.addCustomerPayment});
+  const XeroBalancesPage({super.key, required this.api, this.loadHub = XeroHubSide.load, this.addPayment, this.addCustomerPayment, this.addBill});
   final XeroApi api;
   final Future<XeroHubSide> Function() loadHub;
 
@@ -78,6 +78,9 @@ class XeroBalancesPage extends StatefulWidget {
 
   /// Saves a customer's payment; null: the database.
   final Future<void> Function(XeroCustomerPaymentToAdd p)? addCustomerPayment;
+
+  /// Saves a bill made only in Xero; null: the database.
+  final Future<void> Function(XeroBillToAdd b)? addBill;
 
   @override
   State<XeroBalancesPage> createState() => _XeroBalancesPageState();
@@ -196,6 +199,64 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
     }
   }
 
+  Future<void> _takeBills() async {
+    final h = hub;
+    if (h == null) return;
+    try {
+      final r = xeroBillsToAdd(bills: await widget.api.billsIn(kXeroBillsFrom), suppliers: h.suppliers, docs: h.docs);
+      if (!mounted) return;
+      String line(XeroBillToAdd b) =>
+          '${fmtDateDisplay(b.bill.date)}  ${b.supplier.name}  ${b.bill.credit ? 'Credit note' : 'Bill'} ${b.bill.number.isEmpty ? '(no number)' : b.bill.number}  '
+          '${fmtRCents(b.bill.credit ? -b.bill.total : b.bill.total)}';
+      final left = [
+        if (r.maybeIn.isNotEmpty)
+          'Maybe in the hub already (the same amount within 3 days under another number, or no number) -- left out, check by hand:\n'
+              '${r.maybeIn.take(12).map(line).join('\n')}${r.maybeIn.length > 12 ? '\n...' : ''}',
+        if (r.drafts > 0) '${r.drafts} draft(s) in Xero: left out until approved there.',
+        if (r.notSuppliers.isNotEmpty) 'Not hub suppliers (left alone): ${_names(r.notSuppliers)}',
+      ].join('\n\n');
+      if (r.add.isEmpty) {
+        await showProblem(
+          context,
+          'The hub has every supplier bill Xero has from ${fmtDateDisplay(kXeroBillsFrom)} (${r.alreadyIn} already in).${left.isEmpty ? '' : '\n\n$left'}',
+          title: 'No new bills from Xero',
+        );
+        return;
+      }
+      final total = r.add.fold(0.0, (t, b) => t + (b.bill.credit ? -b.bill.total : b.bill.total));
+      final ok = await confirmDialog(
+        context,
+        title: 'Take ${r.add.length} bill(s) from Xero?',
+        message: 'Made only in Xero, not in the hub:\n'
+            '${r.add.take(15).map(line).join('\n')}${r.add.length > 15 ? '\n...' : ''}\n\n'
+            'Together ${fmtRCents(total)}. They come in confirmed and marked as sent, so the hub never sends them to Xero again. '
+            '${r.alreadyIn} already in the hub are left out.${left.isEmpty ? '' : '\n\n$left'}',
+        confirmLabel: 'Take them in',
+      );
+      if (!ok) return;
+      final add = widget.addBill ??
+          (b) => SuppliersRepository().addDocFromXero(
+                supplierId: b.supplier.id,
+                kind: b.bill.credit ? SupplierDocKind.creditNote : SupplierDocKind.invoice,
+                date: b.bill.date,
+                amount: b.bill.total,
+                reference: b.bill.number,
+                vatAmount: b.bill.vat,
+                dueDate: b.bill.dueDate,
+                notes: b.notes,
+                lines: b.bill.lines,
+              );
+      for (final b in r.add) {
+        await add(b);
+      }
+      if (!mounted) return;
+      showToast(context, 'Took ${r.add.length} bill(s) from Xero, ${fmtRCents(total)}');
+      await _load();
+    } catch (e) {
+      if (mounted) await showProblem(context, e is XeroProblem ? e.message : friendlyDbError(e), title: 'Could not take the bills');
+    }
+  }
+
   static String _names(Map<String, double> m) {
     final e = m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return '${e.take(8).map((x) => '${x.key} ${fmtRCents(x.value)}').join(', ')}${e.length > 8 ? ', ...' : ''}';
@@ -247,6 +308,12 @@ class _XeroBalancesPageState extends State<XeroBalancesPage> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            FilledButton.icon(
+                              key: const Key('xero_take_bills'),
+                              onPressed: () => runOnce('xero_take_bills', _takeBills),
+                              icon: const Icon(Icons.download),
+                              label: const Text('Supplier bills from Xero'),
+                            ),
                             FilledButton.icon(
                               key: const Key('xero_take_payments'),
                               onPressed: () => runOnce('xero_take_payments', _takePayments),

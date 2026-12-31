@@ -38,6 +38,58 @@ void main() {
     expect([for (final s in spend) (s.id, s.what, s.amount)], [('t1', 'Overpayment', 11172.76)]);
   });
 
+  test('bills and credit notes read from Xero: lines excl. VAT, inclusive or exclusive; deleted and voided ones left out', () {
+    final bills = xeroBillsIn([
+      {'InvoiceID': 'b1', 'Type': 'ACCPAY', 'Status': 'AUTHORISED', 'InvoiceNumber': 'TW100', 'DateString': '2026-12-20T00:00:00',
+        'DueDateString': '2027-01-19T00:00:00', 'Total': 1150.0, 'TotalTax': 150.0, 'LineAmountTypes': 'Inclusive', 'Contact': {'Name': 'Twilight'},
+        'LineItems': [{'Description': 'Parts', 'LineAmount': 1150.0, 'TaxAmount': 150.0, 'AccountCode': '5000'}]},
+      {'InvoiceID': 'b2', 'Type': 'ACCPAY', 'Status': 'PAID', 'InvoiceNumber': 'D200', 'DateString': '2026-12-21T00:00:00', 'Total': 230.0, 'TotalTax': 30.0,
+        'LineAmountTypes': 'Exclusive', 'Contact': {'Name': 'Drip'}, 'LineItems': [{'LineAmount': 200.0, 'TaxAmount': 30.0}]},
+      {'InvoiceID': 'b3', 'Type': 'ACCPAY', 'Status': 'VOIDED', 'InvoiceNumber': 'X', 'DateString': '2026-12-21T00:00:00', 'Total': 5.0},
+      {'InvoiceID': 'b4', 'Type': 'ACCREC', 'Status': 'AUTHORISED', 'InvoiceNumber': 'S1', 'DateString': '2026-12-21T00:00:00', 'Total': 5.0},
+    ]);
+    expect([for (final b in bills) (b.id, b.number, b.date, b.dueDate, b.total, b.vat, b.status)],
+        [('b1', 'TW100', '2026-12-20', '2027-01-19', 1150.0, 150.0, 'AUTHORISED'), ('b2', 'D200', '2026-12-21', null, 230.0, 30.0, 'PAID')]);
+    expect([for (final l in bills[0].lines) (l.description, l.excl, l.vat, l.account)], [('Parts', 1000.0, 150.0, '5000')]);
+    expect([for (final l in bills[1].lines) (l.description, l.excl, l.vat, l.account)], [(null, 200.0, 30.0, null)]);
+    final credits = xeroBillsIn([
+      {'CreditNoteID': 'c1', 'Type': 'ACCPAYCREDIT', 'Status': 'AUTHORISED', 'CreditNoteNumber': 'CN1', 'DateString': '2026-12-22T00:00:00', 'Total': 115.0, 'TotalTax': 15.0},
+    ], credit: true);
+    expect([for (final c in credits) (c.id, c.credit, c.number, c.total)], [('c1', true, 'CN1', 115.0)]);
+  });
+
+  test('bills made only in Xero: taken in once; the hub\'s own, maybe-doubles, drafts and the closed period left out', () {
+    final tw = Supplier(id: 't', name: 'Twilight');
+    final drip = Supplier(id: 'd', name: 'Drip');
+    XeroBillIn bill(String id, String contact, String number, String date, double total, {String status = 'AUTHORISED', bool credit = false}) =>
+        XeroBillIn(id: id, credit: credit, contact: contact, number: number, date: date, total: total, vat: 0, status: status);
+    final r = xeroBillsToAdd(
+      suppliers: [tw, drip],
+      docs: [
+        SupplierDoc(id: '1', supplierId: 't', kind: SupplierDocKind.invoice, date: '2026-12-01', amount: 500, reference: 'TW 090'),
+        SupplierDoc(id: '2', supplierId: 'd', kind: SupplierDocKind.invoice, date: '2026-12-10', amount: 777, reference: 'D150', cashSale: true),
+        SupplierDoc(id: '3', supplierId: 'd', kind: SupplierDocKind.invoice, date: '2026-12-05', amount: 50, notes: 'From Xero: Bill D140 (Xero x9)'),
+        SupplierDoc(id: '4', supplierId: 't', kind: SupplierDocKind.invoice, date: '2026-11-02', amount: 60),
+      ],
+      bills: [
+        bill('x1', 'Twilight', 'TW100', '2026-12-20', 1150),
+        bill('x2', 'Twilight', 'tw-090', '2026-12-01', 500), // the hub's own (sent from the hub)
+        bill('x3', 'Drip', 'D151', '2026-12-11', 777), // the same amount a day from the hub's D150: maybe in
+        bill('x9', 'Drip', 'D140B', '2026-12-05', 50), // taken from Xero before
+        bill('x4', 'Drip', 'D160', '2026-12-15', 99, status: 'DRAFT'),
+        bill('x5', 'Drip', 'D099', '2026-10-30', 10), // the closed VAT period
+        bill('x6', 'Other', 'O1', '2026-12-15', 40),
+        bill('x7', 'Twilight', 'Invoice 02/11/2026', '2026-11-02', 60), // the hub's without a number, as it sent it
+        bill('x8', 'Drip', 'DC1', '2026-12-16', 23, credit: true),
+      ],
+    );
+    expect([for (final b in r.add) b.bill.id], ['x8', 'x1']); // by date
+    expect([for (final b in r.maybeIn) b.bill.id], ['x3']);
+    expect((r.alreadyIn, r.drafts), (3, 1));
+    expect(r.notSuppliers, {'Other': 40.0});
+    expect(r.add.firstWhere((b) => b.bill.id == 'x1').notes, 'From Xero: Bill TW100 (Xero x1)');
+  });
+
   test('balances side by side: differences first; a Xero contact with a balance that isn\'t in the hub too', () {
     final rows = xeroBalanceRows(
       xero: [
@@ -200,5 +252,44 @@ void main() {
     await tester.tap(find.text('Take them in'));
     await tester.pumpAndSettle();
     expect([for (final p in added) (p.supplier.id, p.money.date, p.money.amount)], [('n', '2026-11-12', 845.57)]);
+  });
+
+  testWidgets('the page: a bill made only in Xero taken in once, after a confirm', (tester) async {
+    final asked = <String>[];
+    final client = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/Contacts')) return http.Response(jsonEncode({'Contacts': []}), 200);
+      if (path.endsWith('/Invoices')) {
+        asked.add(req.url.queryParameters['where'] ?? '');
+        return http.Response(jsonEncode({
+          'Invoices': [
+            {'InvoiceID': 'b1', 'Type': 'ACCPAY', 'Status': 'AUTHORISED', 'InvoiceNumber': 'TW100', 'DateString': '2026-12-20T00:00:00', 'Total': 1150.0,
+              'TotalTax': 150.0, 'LineAmountTypes': 'Exclusive', 'Contact': {'Name': 'Twilight'}, 'LineItems': [{'LineAmount': 1000.0, 'TaxAmount': 150.0, 'AccountCode': '5000'}]},
+          ]
+        }), 200);
+      }
+      return http.Response(jsonEncode({'CreditNotes': []}), 200);
+    });
+    final api = XeroApi(
+        client: client,
+        store: MemoryXeroStore()
+          ..connection = XeroConnection(
+              clientId: 'c', accessToken: 'a', refreshToken: 'r', expiresAt: DateTime.utc(2030), tenantId: 't', tenantName: 'Nanini'),
+        wait: (_) async {});
+    final added = <XeroBillToAdd>[];
+    await tester.pumpWidget(MaterialApp(
+        home: XeroBalancesPage(
+      api: api,
+      loadHub: () async => XeroHubSide(suppliersDue: const {}, customersOwed: const {}, suppliers: [Supplier(id: 't', name: 'Twilight')], payments: const []),
+      addBill: (b) async => added.add(b),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('xero_take_bills')));
+    await tester.pumpAndSettle();
+    expect(asked, ['Type=="ACCPAY" && Date>=DateTime(2026,11,1)']);
+    expect(find.text('Take 1 bill(s) from Xero?'), findsOneWidget);
+    await tester.tap(find.text('Take them in'));
+    await tester.pumpAndSettle();
+    expect([for (final b in added) (b.supplier.id, b.bill.number, b.bill.total, b.bill.vat)], [('t', 'TW100', 1150.0, 150.0)]);
   });
 }

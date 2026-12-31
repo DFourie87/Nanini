@@ -134,6 +134,45 @@ class SuppliersRepository {
     }
   }
 
+  /// A bill or credit note made only in Xero, taken in: confirmed (it's
+  /// approved there), marked as sent to Xero with its total so the hub never
+  /// sends it there again, and its lines with their accounts (when Xero has
+  /// an account on every line). Its id.
+  Future<String> addDocFromXero({
+    required String supplierId,
+    required SupplierDocKind kind,
+    required String date,
+    required double amount,
+    required String reference,
+    required double vatAmount,
+    String? dueDate,
+    required String notes,
+    List<({String? description, double excl, double vat, String? account})> lines = const [],
+  }) async {
+    final row = await sb.from('supplier_docs').insert({
+      'supplier_id': supplierId,
+      'kind': docKindKey(kind),
+      'doc_date': date,
+      'amount': amount,
+      'reference': reference.trim(),
+      'notes': notes,
+      'due_date': kind == SupplierDocKind.invoice ? dueDate : null,
+      'vat_amount': vatAmount,
+      'status': 'confirmed',
+      'xero_sent_at': DateTime.now().toUtc().toIso8601String(),
+      'xero_sent_total': amount,
+    }).select('id').single();
+    final id = row['id'] as String;
+    if (lines.isNotEmpty && lines.every((l) => l.account != null)) {
+      // A credit note's lines take off, as the email fetch keeps them.
+      final sign = kind == SupplierDocKind.creditNote ? -1 : 1;
+      await addLines(id, [
+        for (final l in lines) (description: l.description, excl: sign * l.excl, vat: sign * l.vat, glAccount: l.account!),
+      ]);
+    }
+    return id;
+  }
+
   /// A document from email, checked: its details as corrected, and it now
   /// counts in the account.
   Future<void> confirmDoc(String id,

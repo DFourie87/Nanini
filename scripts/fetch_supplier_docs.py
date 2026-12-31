@@ -1902,7 +1902,8 @@ class App:
     def same_doc(self, supplier, guess):
         """This supplier's document with the same kind, date, amount (and
         number) already in the app -- the same PDF sent in two emails, or one
-        made from a statement before its PDF came: {id, file_name, file_path}.
+        made from a statement before its PDF came -- or else with the same
+        kind and number (a bill taken in from Xero): {id, file_name, file_path}.
         None if there isn't one."""
         if guess.get("amount") is None:
             return None
@@ -1913,6 +1914,14 @@ class App:
         r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params=params, headers=self.headers, timeout=30)
         r.raise_for_status()
         found = r.json()
+        if not found and guess.get("reference"):
+            # Its number already this supplier's (taken in from Xero, or its
+            # date or amount read a little differently): the same document.
+            r = self.requests.get(f"{SUPABASE_URL}/rest/v1/supplier_docs", params={
+                "select": "id,file_name,file_path", "supplier_id": f"eq.{supplier['id']}", "kind": f"eq.{guess['kind']}",
+                "reference": f"ilike.{guess['reference']}"}, headers=self.headers, timeout=30)
+            r.raise_for_status()
+            found = r.json()
         return found[0] if found else None
 
     def attach_pdf(self, doc, supplier, pdf, filename, sender, sent, key):

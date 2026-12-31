@@ -243,3 +243,80 @@ String? _hubSale(String invoice, Set<String> numbers) {
   ]..sort((a, b) => a.date == b.date ? a.customer.name.compareTo(b.customer.name) : a.date.compareTo(b.date));
   return (add: add, alreadyIn: alreadyIn, notCustomers: notCustomers, notSales: notSales);
 }
+
+/// Bills from Xero only from this date on: up to 31 Oct 2026 the VAT
+/// period is closed and submitted, so nothing before it is taken in.
+const kXeroBillsFrom = '2026-11-01';
+
+/// A document number to compare by: upper case, only letters and digits
+/// ("IN 102927", "in102927" and "IN-102927" are one).
+String _num(String n) => n.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// A bill (or credit note) made only in Xero, to add to the hub.
+class XeroBillToAdd {
+  XeroBillToAdd(this.supplier, this.bill);
+  final Supplier supplier;
+  final XeroBillIn bill;
+  String get notes => 'From Xero: ${bill.credit ? 'Credit note' : 'Bill'} ${bill.number} (Xero ${bill.id})';
+}
+
+/// Which of Xero's bills and credit notes to suppliers ([bills]) the hub
+/// doesn't have, never one twice:
+/// * the hub has it already -- its number among the supplier's documents
+///   (as the hub sent it: its reference, or "Invoice 02/09/2026" without
+///   one), or taken from Xero before (its Xero id in the notes);
+/// * maybe in the hub ([maybeIn], left out to check by hand) -- the
+///   supplier has a document of the same amount within 3 days under another
+///   number (a till slip, a number typed differently);
+/// * a draft in Xero ([drafts], left out) -- not approved there yet;
+/// * dated before [kXeroBillsFrom] -- left out.
+/// Bills to contacts that aren't hub suppliers: their totals, to say.
+({List<XeroBillToAdd> add, int alreadyIn, List<XeroBillToAdd> maybeIn, int drafts, Map<String, double> notSuppliers}) xeroBillsToAdd({
+  required List<XeroBillIn> bills,
+  required List<Supplier> suppliers,
+  required List<SupplierDoc> docs,
+}) {
+  final byName = {for (final s in suppliers) _k(s.name): s};
+  String asSent(SupplierDoc d) {
+    final ref = (d.reference ?? '').trim();
+    if (ref.isNotEmpty) return ref;
+    final p = d.date.split('-');
+    return '${docKindLabel(d.kind)} ${p[2]}/${p[1]}/${p[0]}';
+  }
+
+  final numbers = {for (final d in docs) '${d.supplierId} ${_num(asSent(d))}'};
+  final taken = [for (final d in docs) d.notes ?? ''].join('\n');
+  final add = <XeroBillToAdd>[];
+  final maybeIn = <XeroBillToAdd>[];
+  final notSuppliers = <String, double>{};
+  var alreadyIn = 0;
+  var drafts = 0;
+  final seen = <String>{};
+  for (final b in bills) {
+    if (b.date.compareTo(kXeroBillsFrom) < 0) continue;
+    final s = byName[_k(b.contact)];
+    if (s == null) {
+      notSuppliers[b.contact] = _r((notSuppliers[b.contact] ?? 0) + b.total);
+      continue;
+    }
+    if (taken.contains('(Xero ${b.id})') || (b.number.isNotEmpty && numbers.contains('${s.id} ${_num(b.number)}'))) {
+      alreadyIn++;
+      continue;
+    }
+    if (b.status == 'DRAFT' || b.status == 'SUBMITTED') {
+      drafts++;
+      continue;
+    }
+    // The same bill twice in Xero's answer (two pages): once.
+    if (!seen.add(b.id)) continue;
+    final x = XeroBillToAdd(s, b);
+    final same = docs.any((d) =>
+        d.supplierId == s.id && (d.amount.abs() - b.total).abs() <= 0.01 && _days(d.date, b.date) <= 3);
+    (same || b.number.isEmpty ? maybeIn : add).add(x);
+  }
+  int byDate(XeroBillToAdd a, XeroBillToAdd b) =>
+      a.bill.date == b.bill.date ? a.supplier.name.compareTo(b.supplier.name) : a.bill.date.compareTo(b.bill.date);
+  add.sort(byDate);
+  maybeIn.sort(byDate);
+  return (add: add, alreadyIn: alreadyIn, maybeIn: maybeIn, drafts: drafts, notSuppliers: notSuppliers);
+}

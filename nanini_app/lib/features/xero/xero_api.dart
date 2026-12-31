@@ -444,6 +444,70 @@ List<XeroMoneyOut> xeroSpendMoney(List<dynamic> transactions) => [
           ),
     ];
 
+/// A supplier's bill or credit note in Xero (ACCPAY / ACCPAYCREDIT), with
+/// its lines: what the hub takes in when it was made only in Xero.
+class XeroBillIn {
+  XeroBillIn({
+    required this.id,
+    required this.credit,
+    required this.contact,
+    required this.number,
+    required this.date,
+    this.dueDate,
+    required this.total,
+    required this.vat,
+    required this.status,
+    this.lines = const [],
+  });
+  final String id;
+  final bool credit;
+  final String contact;
+  final String number;
+
+  /// yyyy-MM-dd.
+  final String date;
+  final String? dueDate;
+
+  /// Incl. VAT, positive (also on a credit note).
+  final double total;
+  final double vat;
+
+  /// DRAFT, SUBMITTED, AUTHORISED or PAID.
+  final String status;
+  final List<({String? description, double excl, double vat, String? account})> lines;
+}
+
+/// Suppliers' bills (ACCPAY) or credit notes (ACCPAYCREDIT) from an
+/// Invoices / CreditNotes answer, not deleted or voided; each line excl.
+/// VAT whether Xero has its amounts inclusive or exclusive.
+List<XeroBillIn> xeroBillsIn(List<dynamic> list, {bool credit = false}) => [
+      for (final x in list.cast<Map<String, dynamic>>())
+        if (x['Type'] == (credit ? 'ACCPAYCREDIT' : 'ACCPAY') && x['Status'] != 'DELETED' && x['Status'] != 'VOIDED' && xeroDate(x) != null)
+          XeroBillIn(
+            id: '${x[credit ? 'CreditNoteID' : 'InvoiceID']}',
+            credit: credit,
+            contact: '${x['Contact']?['Name'] ?? ''}'.trim(),
+            number: '${x[credit ? 'CreditNoteNumber' : 'InvoiceNumber'] ?? ''}'.trim(),
+            date: xeroDate(x)!,
+            dueDate: x['DueDateString'] != null || x['DueDate'] != null
+                ? xeroDate({'DateString': x['DueDateString'], 'Date': x['DueDate']})
+                : null,
+            total: _r(((x['Total'] as num?) ?? 0).toDouble().abs()),
+            vat: _r(((x['TotalTax'] as num?) ?? 0).toDouble().abs()),
+            status: '${x['Status']}',
+            lines: [
+              for (final l in (x['LineItems'] as List? ?? const []).cast<Map<String, dynamic>>())
+                (
+                  description: '${l['Description'] ?? ''}'.trim().isEmpty ? null : '${l['Description']}'.trim(),
+                  excl: _r(((l['LineAmount'] as num?) ?? 0).toDouble() -
+                      (x['LineAmountTypes'] == 'Inclusive' ? ((l['TaxAmount'] as num?) ?? 0).toDouble() : 0)),
+                  vat: _r(((l['TaxAmount'] as num?) ?? 0).toDouble()),
+                  account: '${l['AccountCode'] ?? ''}'.trim().isEmpty ? null : '${l['AccountCode']}'.trim(),
+                ),
+            ],
+          ),
+    ];
+
 /// Talks to Xero for one organisation, signing in again with the refresh token when needed.
 class XeroApi {
   XeroApi({http.Client? client, XeroStore? store, Future<bool> Function(Uri)? openBrowser, this.wait = _sleep})
@@ -658,6 +722,22 @@ class XeroApi {
         final j = await call('GET', endpoint, query: {'where': where, 'page': '$page', 'pageSize': '500'});
         final list = (j[endpoint] as List?) ?? const [];
         out.addAll(read(list));
+        if (list.length < 100) break;
+      }
+    }
+    return out;
+  }
+
+  /// Suppliers' bills and credit notes in Xero dated from [from] (yyyy-MM-dd) on, with their lines.
+  Future<List<XeroBillIn>> billsIn(String from) async {
+    final d = from.split('-').map(int.parse).toList();
+    final out = <XeroBillIn>[];
+    for (final (endpoint, credit) in [('Invoices', false), ('CreditNotes', true)]) {
+      final where = 'Type=="${credit ? 'ACCPAYCREDIT' : 'ACCPAY'}" && Date>=DateTime(${d[0]},${d[1]},${d[2]})';
+      for (var page = 1;; page++) {
+        final j = await call('GET', endpoint, query: {'where': where, 'page': '$page', 'pageSize': '500'});
+        final list = (j[endpoint] as List?) ?? const [];
+        out.addAll(xeroBillsIn(list, credit: credit));
         if (list.length < 100) break;
       }
     }
