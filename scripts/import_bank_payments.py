@@ -24,7 +24,9 @@ How it works:
     added. Everything else (wages, cash, card purchases, other payees) is
     left alone and nothing about it is kept.
   * A payment already in the app for that supplier on the same day with the
-    same amount (typed in by hand, or an earlier run) isn't added again.
+    same amount (typed in by hand, or an earlier run) isn't added again --
+    nor one the app has as several payments that day adding up to it (taken
+    in from Xero, where it was split over the bills it paid).
 
   * Money in from a buyer paid straight into the bank (Peppadew -- no
     payment summaries): each deposit naming it (the customer's bank_match,
@@ -397,6 +399,26 @@ def last_bank_day(paths):
 def run(paths, app, log=print):
     suppliers = app.suppliers()
     have = app.existing()
+    # Per supplier and day: what the app's payments add up to, and how many
+    # -- one bank payment Xero split over several bills is in as several.
+    day_total = collections.defaultdict(float)
+    day_count = collections.Counter()
+    for (sid, day, amount), n in have.items():
+        day_total[(sid, day)] += amount * n
+        day_count[(sid, day)] += n
+
+    def already_in(key):
+        sid, day, amount = key
+        if have[key] > 0:
+            have[key] -= 1
+            day_total[(sid, day)] -= amount
+            day_count[(sid, day)] -= 1
+            return True
+        if day_count[(sid, day)] > 1 and abs(day_total[(sid, day)] - amount) < 0.005:
+            day_total[(sid, day)] = 0.0
+            day_count[(sid, day)] = 0
+            return True
+        return False
     added = already = 0
     unsure = []
     others = 0
@@ -409,8 +431,7 @@ def run(paths, app, log=print):
                 others += 1
             continue
         key = (supplier["id"], day.isoformat(), amount)
-        if have[key] > 0:
-            have[key] -= 1
+        if already_in(key):
             already += 1
             continue
         app.add(supplier, day, amount, payee)
@@ -423,8 +444,7 @@ def run(paths, app, log=print):
         if supplier is None or not app.invoice_for(supplier, day, amount):
             continue
         key = (supplier["id"], day.isoformat(), amount)
-        if have[key] > 0:
-            have[key] -= 1
+        if already_in(key):
             already += 1
             continue
         app.add(supplier, day, amount, f"Card: {shop}")

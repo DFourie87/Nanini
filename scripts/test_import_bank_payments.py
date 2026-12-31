@@ -97,6 +97,18 @@ class BankPayments(unittest.TestCase):
         # Again: nothing new.
         self.assertEqual(b.run([self.csv], app, log=lambda *_: None)[:2], (0, 6))
 
+    def test_a_payment_xero_split_over_bills_is_already_in(self):
+        # VKB's R987.65 of 3 Jul taken in from Xero as the two bills it paid
+        # (made-up figures): not added again; one payment alone that day isn't
+        # mistaken for it, nor are another supplier's.
+        app = FakeApp(existing=[("v", "2026-07-03", 600.00), ("v", "2026-07-03", 387.65)])
+        added, already, _, _ = b.run([self.csv], app, log=lambda *_: None)
+        self.assertNotIn(("v", "2026-07-03", 987.65), [a[:3] for a in app.added])
+        self.assertEqual((added, already), (5, 1))
+        app = FakeApp(existing=[("v", "2026-07-03", 600.00), ("n", "2026-07-03", 387.65)])
+        b.run([self.csv], app, log=lambda *_: None)
+        self.assertIn(("v", "2026-07-03", 987.65), [a[:3] for a in app.added])
+
     def test_find_lists_matching_lines(self):
         with tempfile.TemporaryDirectory() as d:
             path = pathlib.Path(d) / "bank.csv"
