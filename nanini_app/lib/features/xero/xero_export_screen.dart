@@ -543,8 +543,8 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
 
   /// Till slips (VKB's "kontant belastingfaktuur", paid at the till) to
   /// Xero: paid by card (the bank shows the card payment, or the slip says
-  /// KAART) as an approved bill to the supplier, awaiting payment, with the
-  /// till's rounding so it equals the bank line -- matched to it in ABSA's
+  /// KAART) as a draft bill to the supplier, with the till's rounding so it
+  /// equals the bank line -- approved in Xero, then matched to it in ABSA's
   /// Reconcile; paid with notes and coins as spend money from Petty cash. Returns the slips that can't go that
   /// way (no Petty cash account in Xero): sent as bills instead.
   Future<List<XeroBill>> _sendTillSlips(List<XeroBill> till) async {
@@ -606,8 +606,8 @@ class _XeroExportScreenState extends State<XeroExportScreen> {
         [
           if (totals.isNotEmpty) 'Sent ${totals.length} till slip(s) to Xero, ${fmtRCents(sentTotal)}:',
           if (toSupplier > 0)
-            '- $toSupplier paid by card: a bill to the supplier, approved, awaiting payment (with the till\'s rounding). '
-                'In ABSA > Reconcile: on the card payment\'s bank line, Find & Match the bill -- slips paid with one card payment: tick all their bills.',
+            '- $toSupplier paid by card: a draft bill to the supplier (with the till\'s rounding). Check its lines and approve it in Xero, then '
+                'in ABSA > Reconcile: on the card payment\'s bank line, Find & Match the bill -- slips paid with one card payment: tick all their bills.',
           if (fromCash > 0) '- $fromCash paid with cash, from ${cash!.name}: nothing to match.',
           if (refused.isNotEmpty) '\nXero refused ${refused.length} (not marked sent -- fix and send again):\n${refused.take(15).map((r) => '- $r').join('\n')}',
           if (!marked) '\nNOT marked as sent in the hub (run docs/sql/xero_sent.sql).',

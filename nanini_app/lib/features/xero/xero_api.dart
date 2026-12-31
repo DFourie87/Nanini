@@ -255,9 +255,10 @@ XeroDraft xeroBillDraft(XeroBill b, Map<String, String> taxTypes, {String fallba
   );
 }
 
-/// A till slip paid by card as a Xero bill (ACCPAY) to its supplier:
-/// approved, due on its date, awaiting payment -- matched to the bank line
-/// in ABSA's Reconcile -- with the till's [rounding] (charged R4,065.70 for
+/// A till slip paid by card as a Xero bill (ACCPAY) to its supplier: a
+/// draft like every bill the hub sends (its lines checked and approved in
+/// Xero), due on its date -- once approved, matched to the bank line in
+/// ABSA's Reconcile -- with the till's [rounding] (charged R4,065.70 for
 /// R4,065.79) on the slip's own account, no VAT, so it equals the bank line.
 Map<String, dynamic> xeroTillSlipBillJson(XeroBill b, Map<String, String> taxTypes, {String fallbackAccount = kXeroSuspense, double rounding = 0}) {
   final j = xeroBillDraft(b, taxTypes, fallbackAccount: fallbackAccount).json;
@@ -271,7 +272,7 @@ Map<String, dynamic> xeroTillSlipBillJson(XeroBill b, Map<String, String> taxTyp
       'TaxType': _taxType(taxTypes, kNoVat),
     });
   }
-  return {...j, 'DueDate': b.doc.date, 'Status': 'AUTHORISED', 'LineItems': items};
+  return {...j, 'DueDate': b.doc.date, 'Status': 'DRAFT', 'LineItems': items};
 }
 
 /// A till slip (paid at the supplier's till: VKB's "kontant
