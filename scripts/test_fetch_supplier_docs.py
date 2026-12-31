@@ -610,6 +610,30 @@ class Emails(unittest.TestCase):
         both = [{"name": "Noord Tranvaal Boere", "vat_no": "4490174291"}, {"name": "VKB", "vat_no": "4010101010"}]
         self.assertEqual(f.pick_supplier(both, page)[0]["name"], "Noord Tranvaal Boere")
 
+    def test_ntb_month_pdf_slanted_scan_refund_and_rounding(self):
+        # Made-up figures. A slanted scan: its number before "Document No",
+        # its lines unreadable, "Tota!" after its amount -- the sub total at 15% gives it.
+        slanted = ("Tax Invoice\nNTB\n14/12/202615:32\nDate/Time\nNOORDTRANSVAALBOERE 1 of-1\nVat no: 4490174291 ACC122-70001\n"
+                   "Document No\nUnit Price Disc% Vat rate% Nett Price\nQuantity\nCode Description 20.00 0.00 % 15 % 46.00\n2.00\n"
+                   "14014 NIPPLE 0.00 % 15 % 23.00\n200.00\nSub Total\nTax\nSigned Date 230.00\nTota!\n")
+        g = f.guess_full(slanted, "", "", dt.date(2026, 12, 31))
+        self.assertEqual((g["kind"], g["reference"], g["doc_date"], g["amount"], g["vat_amount"]), ("invoice", "ACC122-70001", "2026-12-14", 230.0, 30.0))
+        # Its refund slip: a credit note of what it says.
+        refund = ("Swartwater Boerebenodighede Bk h/a\nNOORD TRANSVAAL BOERE\nVat no: 4490174291\nSales Type :Refund\n"
+                  "TaxInvoice #:ACCREFUND122-1001\n2026/12/14 15:28:00\nRef#:ACC122-70001\nDescription QTY Total\nNIPPLE -1 -23.00\n"
+                  "Sub Total -1.0 -23.00\nTotal (Excl VAT) 20.00\nVAT Total -3.00\nTotal (Incl VAT) -23.00\n")
+        g = f.guess_full(refund, "", "", dt.date(2026, 12, 31))
+        self.assertEqual((g["kind"], g["reference"], g["doc_date"], g["amount"], g["vat_amount"]), ("credit_note", "ACCREFUND122-1001", "2026-12-14", 23.0, 3.0))
+        self.assertEqual([(l["excl_amount"], l["vat_amount"]) for l in g["lines"]], [(-20.0, -3.0)])
+        # Its lines a cent over the printed total: the printed total and VAT decide.
+        cents = ("NTB Tax Invoice\nNOORDTRANSVAALBOERE\nVat no:4490174291\nDocument No ACC122-70002\nDate/Time 10/12/2026 11:46\n"
+                 "Code Description Quantity Unit Price Disc% Vat rate% Nett Price\n1 RAAM 5.00 287.83 5.00 % 15 % 1 572.25\n"
+                 "2 SEMENT 4.00 126.09 5.00 % 15 % 551.00\nSub Total 1 846.29\nTax 276.95\nTotal 2 123.24\n")
+        g = f.guess_full(cents, "", "", dt.date(2026, 12, 31))
+        self.assertEqual((g["amount"], g["vat_amount"]), (2123.24, 276.95))
+        self.assertAlmostEqual(sum(l["excl_amount"] + l["vat_amount"] for l in g["lines"]), 2123.24, places=2)
+        self.assertAlmostEqual(sum(l["vat_amount"] for l in g["lines"]), 276.95, places=2)
+
     def test_scans_from_our_own_address_go_to_the_supplier_on_them(self):
         sup = [{"id": "n", "name": "Noord Tranvaal Boere", "account_no": "C012", "vat_no": "4490174291", "addresses": ["ntb@example.com"], "files": []},
                {"id": "v", "name": "VKB", "account_no": None, "vat_no": "4010101010", "addresses": ["@vkb.example"], "files": []}]

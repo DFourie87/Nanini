@@ -1578,11 +1578,20 @@ def ntb_lines(text):
 def ntb_invoice(text):
     """What an NTB invoice says: its number, date and total (its lines' nett)
     and VAT; None when it isn't NTB's or no lines were read."""
-    lines = ntb_lines(text)
-    ref = re.search(r"Document\s?No\.?\s+([A-Z]{2,4}\d{2,4}-?\d+)", text)
-    date = re.search(r"\b(\d{2})/(\d{2})/(20\d{2})", text)
-    if not (lines and ref and date):
+    if not _ntb(text):
         return None
+    lines = ntb_lines(text)
+    # Its number after "Document No" -- or anywhere, when the OCR of a
+    # slanted scan put it before (ACC122-74071 ... Document No).
+    ref = (re.search(r"Document\s?No\.?\s+([A-Z]{2,4}\d{2,4}-?\d+)", text)
+           or re.search(r"\b(ACC\d{2,4}-\d{3,})\b", text))
+    date = re.search(r"\b(\d{2})/(\d{2})/(20\d{2})", text)
+    if not (ref and date):
+        return None
+    if not lines:
+        lines = _ntb_totals_only(text)
+        if not lines:
+            return None
     try:
         day = dt.date(int(date.group(3)), int(date.group(2)), int(date.group(1)))
     except ValueError:
@@ -1592,13 +1601,60 @@ def ntb_invoice(text):
     # The printed total decides when the OCR mixed up a line (the lines then
     # don't add up to it, and the invoice is one line with its printed VAT).
     printed = [float(m.group(1).replace(" ", "")) for m in re.finditer(r"(?<!Sub )\bTotal\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)]
-    if printed and abs(printed[-1] - total) > 0.05:
+    tax = re.search(r"\bTax\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)
+    if printed and abs(printed[-1] - total) <= 0.05:
+        # Its lines' nett rounded apart: the printed total and VAT decide,
+        # the cent or two on its biggest line.
+        big = max(lines, key=lambda l: l["excl_amount"] + l["vat_amount"])
+        sub = re.search(r"\bSub\s?Tota[l!]\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)
+        read = (float(tax.group(1).replace(" ", "")) if tax
+                else round(printed[-1] - float(sub.group(1).replace(" ", "")), 2) if sub else None)  # no "Tax" read: total less sub total
+        new_vat = read if read is not None and abs(read - vat) <= 0.05 else vat
+        big["vat_amount"] = round(big["vat_amount"] + new_vat - vat, 2)
+        big["excl_amount"] = round(big["excl_amount"] + (printed[-1] - total) - (new_vat - vat), 2)
+        total, vat = printed[-1], new_vat
+    elif printed and abs(printed[-1] - total) > 0.05:
         total = printed[-1]
-        tax = re.search(r"\bTax\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)
         vat = float(tax.group(1).replace(" ", "")) if tax else None
         lines = [{"description": None, "quantity": None, "excl_amount": round(total - (vat or 0), 2), "vat_amount": vat}]
     credit = re.search(r"credit\s*note", text, re.I) is not None
     return {"kind": "credit_note" if credit else "invoice", "reference": ref.group(1), "date": day, "amount": total, "vat": vat, "lines": lines}
+
+
+def _ntb_totals_only(text):
+    """A scan the OCR read too slanted for its lines (NTB's ACC122-74071) and
+    its "Total" too ("Tota!", its amount before it): the largest amount, when
+    another is its sub total at 15% VAT -- one line of the two."""
+    vals = sorted({v for v in amounts_in(text) if v > 0})
+    if not vals:
+        return []
+    total = vals[-1]
+    for sub in vals[:-1]:
+        if abs(round(sub * 1.15, 2) - total) <= 0.02:
+            return [{"description": None, "quantity": None, "excl_amount": sub, "vat_amount": round(total - sub, 2)}]
+    return []
+
+
+# NTB's refund to the account, a till slip: "Sales Type : Refund", "Tax
+# Invoice # : ACCREFUND122-3254", "2026/12/14", "Total (Incl VAT) -472.75",
+# "VAT Total -61.66".
+def ntb_refund(text):
+    if not _ntb(text) or not re.search(r"sales\s*type\s*:?\s*refund", text, re.I):
+        return None
+    ref = re.search(r"#\s*:?\s*(ACCREFUND\d{2,4}-\d+)", text)
+    date = re.search(r"\b(20\d{2})/(\d{2})/(\d{2})\b", text)
+    total = re.search(r"Total\s*\(Incl\s*VAT\)\s*-?\s*(\d+\.\d{2})", text, re.I)
+    vat = re.search(r"VAT\s*Total\s*-?\s*(\d+\.\d{2})", text, re.I)
+    if not (ref and date and total):
+        return None
+    try:
+        day = dt.date(int(date.group(1)), int(date.group(2)), int(date.group(3)))
+    except ValueError:
+        return None
+    amount = float(total.group(1))
+    v = float(vat.group(1)) if vat else None
+    return {"kind": "credit_note", "reference": ref.group(1), "date": day, "amount": amount, "vat": v,
+            "lines": [{"description": None, "quantity": None, "excl_amount": round(amount - (v or 0), 2), "vat_amount": v}]}
 
 
 # BF Fuels (Frans Pieterse Oil Distributors): "Account Date Order No Order
@@ -1619,7 +1675,7 @@ def account_table(text):
 
 
 def guess_all(text, subject, filename, sent):
-    ntb = ntb_invoice(text)
+    ntb = ntb_invoice(text) or ntb_refund(text)
     if ntb:
         return {"kind": ntb["kind"], "doc_date": ntb["date"].isoformat(), "amount": ntb["amount"], "reference": ntb["reference"], "due_date": None}
     kind = guess_kind(text, subject, filename)
@@ -1697,6 +1753,12 @@ def guess_full(text, subject, filename, sent):
     if not g.get("notice"):
         details = guess_details(text, g["kind"], g["amount"], filename)
         g["lines"] = guess_lines(text, g["kind"], g["amount"], details)
+        ntb = ntb_invoice(text) or ntb_refund(text)
+        if ntb:  # NTB's: its lines and VAT as read for its total
+            sign = -1 if ntb["kind"] == "credit_note" else 1
+            g["lines"] = [dict(l, excl_amount=sign * l["excl_amount"], vat_amount=None if l["vat_amount"] is None else sign * l["vat_amount"])
+                          for l in ntb["lines"]]
+            details["vat_amount"] = ntb["vat"]
         _vat_from_lines(details, g["lines"])
         g.update({k: v for k, v in details.items() if v is not None})
     return g
