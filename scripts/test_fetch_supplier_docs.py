@@ -610,6 +610,23 @@ class Emails(unittest.TestCase):
         both = [{"name": "Noord Tranvaal Boere", "vat_no": "4490174291"}, {"name": "VKB", "vat_no": "4010101010"}]
         self.assertEqual(f.pick_supplier(both, page)[0]["name"], "Noord Tranvaal Boere")
 
+    def test_ocr_rows_of_a_slanted_scan(self):
+        # A page turned a little: each line's amounts on the right lower than
+        # its description, as low as the next line's start -- still one line each.
+        def box(x, y, w, h=30):
+            return [[x, y], [x + w, y + w * 0.03], [x + w, y + w * 0.03 + h], [x, y + h]]
+        found = [(box(100, 1000, 120), "14014"), (box(260, 1004, 400), "NIPPLE SWAGE 40MM"), (box(1400, 1040, 90), "66.00"),
+                 (box(100, 1045, 120), "14306"), (box(260, 1049, 400), "COUPLING STR 40MM"), (box(1400, 1085, 90), "28.00")]
+        self.assertEqual([" ".join(w[1] for w in line) for line in f.ocr_rows(found)],
+                         ["14014 NIPPLE SWAGE 40MM 66.00", "14306 COUPLING STR 40MM 28.00"])
+
+    def test_ntb_description_tidied(self):
+        self.assertEqual(f._ntb_description(".14235 ADAPTOR M DOMPEL 50X1-1/4\u2190 "), "ADAPTOR M DOMPEL 50X1-1/4")
+        self.assertEqual(f._ntb_description("14399 PLUG HOLLOW 8OMM GALV."), "PLUG HOLLOW 80MM GALV.")
+        self.assertEqual(f._ntb_description("KOELD 5OOML SPRITE"), "KOELD 500ML SPRITE")
+        self.assertEqual(f._ntb_description("S102 GRANULAR MAP(33) 50kg"), "S102 GRANULAR MAP(33) 50kg")
+        self.assertEqual(f._ntb_description("FOSBLOK MOLATEK"), "FOSBLOK MOLATEK")  # no digits: letters stay
+
     def test_ntb_month_pdf_slanted_scan_refund_and_rounding(self):
         # Made-up figures. A slanted scan: its number before "Document No",
         # its lines unreadable, "Tota!" after its amount -- the sub total at 15% gives it.

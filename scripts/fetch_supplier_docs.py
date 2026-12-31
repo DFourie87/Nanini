@@ -790,19 +790,72 @@ def ocr_pages(data):
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
         for page in doc:
-            found, _ = ocr(page.get_pixmap(dpi=200).tobytes("png"))
-            words = sorted(((box[0][1], box[0][0], text) for box, text, _ in (found or [])), key=lambda w: (w[0], w[1]))
-            lines = []
-            for y, x, text in words:
-                if lines and abs(lines[-1][0] - y) < 12:
-                    lines[-1][1].append((x, text))
-                else:
-                    lines.append([y, [(x, text)]])
-            pages.append("\n".join(" ".join(t for _, t in sorted(parts)) for _, parts in lines))
+            found, _ = ocr(page.get_pixmap(dpi=OCR_DPI).tobytes("png"))
+            lines = ocr_rows([(box, text) for box, text, _ in (found or [])])
+            _reread_missing(page, lines, ocr)
+            pages.append("\n".join(" ".join(w[1] for w in line) for line in lines))
     except Exception:
         pages = []
     _OCR_CACHE[key] = pages
     return pages
+
+
+OCR_DPI = 300
+
+
+def ocr_rows(found):
+    """The OCR's words [(box, text)] put back into lines: [[(x, text, box)]],
+    each line left to right. A scan is often a little slanted -- a line's
+    amounts on the right lower than its description on the left -- so the
+    page's slant (the words' own) is taken out before words of one height
+    are a line, never a line's numbers on the next one's description."""
+    import math
+    import statistics
+
+    words, angles = [], []
+    for box, text in found:
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = box
+        if x1 - x0 > 80:
+            angles.append(math.atan2(y1 - y0, x1 - x0))
+        words.append((x0, (y0 + y1 + y2 + y3) / 4, abs((y3 + y2) - (y0 + y1)) / 2, text, box))
+    if not words:
+        return []
+    slope = math.tan(statistics.median(angles)) if angles else 0.0
+    h = statistics.median(w[2] for w in words) or 10
+    lines = []
+    for y, x, text, box in sorted((cy - slope * x, x, text, box) for x, cy, _, text, box in words):
+        if lines and abs(lines[-1][0] - y) < h * 0.6:
+            n = len(lines[-1][1])
+            lines[-1][0] = (lines[-1][0] * n + y) / (n + 1)
+            lines[-1][1].append((x, text, box))
+        else:
+            lines.append([y, [(x, text, box)]])
+    return [sorted(parts, key=lambda w: w[0]) for _, parts in lines]
+
+
+def _reread_missing(page, lines, ocr):
+    """An item line read without its description (a pen mark over it: only
+    "14286 5.00 73.91 ..."): the space between its code and its quantity read
+    again on its own, and put in."""
+    import pymupdf
+
+    z = OCR_DPI / 72
+    for line in lines:
+        if len(line) < 2 or not re.fullmatch(r"\W*\d{4,8}", line[0][1]) or not re.fullmatch(r"\d+\.\d{2}", line[1][1]):
+            continue
+        a, b = line[0][2], line[1][2]
+        left, right = max(p[0] for p in a) + 2, min(p[0] for p in b) - 2
+        top = min(p[1] for p in a + b) - 6
+        bottom = max(p[1] for p in a + b) + 6
+        if right - left < 60:
+            continue
+        try:
+            got, _ = ocr(page.get_pixmap(dpi=OCR_DPI, clip=pymupdf.Rect(left / z, top / z, right / z, bottom / z)).tobytes("png"))
+        except Exception:
+            continue
+        text = " ".join(t for _, t, _ in (got or [])).strip()
+        if text:
+            line.insert(1, (left, text, a))
 
 
 def read_pages(data):
@@ -1544,7 +1597,7 @@ def _iso(d):
 # invoice, often a scan read with OCR -- each line "qty unit-price disc% vat%
 # nett" (nett incl. VAT: maize meal 0%, the rest 15%), sometimes split over
 # two lines by the OCR.
-NTB_ITEM = re.compile(r"(\d+\.\d{2})\s+(\d[\d ]*\.\d{2})\s+(\d+\.\d{2})\s?%\s+(\d{1,2})\s?%\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})")
+NTB_ITEM = re.compile(r"(\d+\.\d{2})\s+(\d[\d ]*\.\d{2})\s+(\d+\.\d{2})\s?%\s+(\d{1,2})\s?%\s+(\d{1,3}(?: \d{3})*[.:]\d{2}|\d+[.:]\d{2})")
 
 
 def _ntb(text):
@@ -1565,14 +1618,34 @@ def ntb_lines(text):
     body = flat[start + 10:] if start >= 0 else flat
     out, last = [], 0
     for m in NTB_ITEM.finditer(body):
-        descr = body[last:m.start()].strip()
-        descr = re.sub(r"^\d{4,8}\s+", "", descr)  # its code
+        descr = _ntb_description(body[last:m.start()])
         last = m.end()
-        nett = float(m.group(5).replace(" ", ""))
+        nett = float(m.group(5).replace(" ", "").replace(":", "."))
         rate = int(m.group(4))
         vat = round(nett * rate / (100 + rate), 2)
         out.append({"description": descr or None, "quantity": float(m.group(1)), "excl_amount": round(nett - vat, 2), "vat_amount": vat})
     return out
+
+
+def _ntb_description(text):
+    """An item's description as the OCR read it, tidied: without its code
+    (".14235", "S102" stays -- it's in the name), a zero read as the letter O
+    in a size ("8OMM" -> "80MM", "5OOML" -> "500ML"), and marks of a pen
+    ("-<-", "<=") left off."""
+    d = re.sub(r"^\W*\d{4,8}\s+", "", text.strip())
+    d = re.sub(r"[^\x20-\x7e\u00b0\u00b1\u00c0-\u017f]", "", d)  # a pen's arrows; not "\u00b1 400G" or letters
+    d = re.sub(r"(?<=\w)'(?=[A-Za-z])", " ", d)  # "20MM'GALV."
+
+    def zeros(m):
+        w = m.group(0)
+        while True:
+            v = re.sub(r"(?<=\d)O|O(?=\d)", "0", w)
+            if v == w:
+                return w
+            w = v
+    d = re.sub(r"\S*\d\S*", zeros, d)
+    d = re.sub(r"[\s\-_'\"]+$", "", d).strip()
+    return d or None
 
 
 def ntb_invoice(text):
@@ -1600,7 +1673,7 @@ def ntb_invoice(text):
     vat = round(sum(l["vat_amount"] for l in lines), 2)
     # The printed total decides when the OCR mixed up a line (the lines then
     # don't add up to it, and the invoice is one line with its printed VAT).
-    printed = [float(m.group(1).replace(" ", "")) for m in re.finditer(r"(?<!Sub )\bTotal\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)]
+    printed = [float(m.group(1).replace(" ", "")) for m in re.finditer(r"(?<!Sub )\bTota[l!]\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)]
     tax = re.search(r"\bTax\s+(\d{1,3}(?: \d{3})*\.\d{2}|\d+\.\d{2})", text)
     if printed and abs(printed[-1] - total) <= 0.05:
         # Its lines' nett rounded apart: the printed total and VAT decide,
@@ -1653,8 +1726,26 @@ def ntb_refund(text):
         return None
     amount = float(total.group(1))
     v = float(vat.group(1)) if vat else None
-    return {"kind": "credit_note", "reference": ref.group(1), "date": day, "amount": amount, "vat": v,
-            "lines": [{"description": None, "quantity": None, "excl_amount": round(amount - (v or 0), 2), "vat_amount": v}]}
+    # Its items: "KOPPELSTUK KOMPRESSIE 4 -5 -403.75" (incl. VAT at its rate).
+    rate = re.search(r"VAT\s*Rate\s*:?\s*(\d+(?:\.\d+)?)\s*%", text, re.I)
+    items = []
+    for line in text.splitlines():
+        m = re.match(r"^(.+?)\s+-(\d+(?:\.\d+)?)\s+-(\d+\.\d{2})\s*$", line.strip())
+        if rate and m and not re.match(r"(?i)\s*(sub\s*)?total", m.group(1)):
+            nett = float(m.group(3))
+            vat_l = round(nett * float(rate.group(1)) / (100 + float(rate.group(1))), 2)
+            items.append({"description": _ntb_description(m.group(1)), "quantity": float(m.group(2)),
+                          "excl_amount": round(nett - (vat_l or 0), 2), "vat_amount": vat_l})
+    lines = [{"description": None, "quantity": None, "excl_amount": round(amount - (v or 0), 2), "vat_amount": v}]
+    if items and v is not None:
+        got = round(sum(i["excl_amount"] + i["vat_amount"] for i in items), 2)
+        if abs(got - amount) < 0.005:
+            lines = items
+        elif got < amount:
+            # A line the OCR couldn't read: the rest of the total as one more.
+            rest_vat = round(v - sum(i["vat_amount"] for i in items), 2)
+            lines = items + [{"description": None, "quantity": None, "excl_amount": round(amount - got - rest_vat, 2), "vat_amount": rest_vat}]
+    return {"kind": "credit_note", "reference": ref.group(1), "date": day, "amount": amount, "vat": v, "lines": lines}
 
 
 # BF Fuels (Frans Pieterse Oil Distributors): "Account Date Order No Order
